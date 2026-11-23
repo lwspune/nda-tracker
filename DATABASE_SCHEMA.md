@@ -114,6 +114,8 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | `lws_id` | text | — | FK → `students(lws_id)` |
 | `date` | text | — | `YYYY-MM-DD` (the XLS header's `DD-MM-YYYY` is converted on import; re-checked against live rows 2026-10-07) |
 | `status` | text | `''` | `P` / `A` from the XLS import or the nightly punch file (since 2026-10-30), `L` from late-marking (`-` cells are not stored). Both files write through `saveAttendanceRecords`, which never overwrites an `L` |
+| `in_time` | time | NULL | The day's **first** punch, from the punch file (since 2026-11-23). NULL when absent, not punched, from the XLS import, or saved before then. On a Late-marked day the punch upload writes only `in_time`/`out_time` (scoped `status='L'`), keeping the `L` |
+| `out_time` | time | NULL | The day's **last** punch. NULL after a single swipe ("Not punched out"). CHECK `student_attendance_out_after_in`: an out time needs an in time and is later than it |
 | **UNIQUE** | `(lws_id, date)` | | Upsert conflict target |
 
 Original schema had `batch` + `eis_reg_no`; dropped 2026-05-07. UNIQUE was `(lws_id, date, batch)` originally.
