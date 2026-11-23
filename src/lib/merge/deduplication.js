@@ -155,6 +155,38 @@ export function findExamNameCandidates(unmatchedNames, snakeProfiles, opts = {})
 }
 
 /**
+ * The name half of the profile↔profile duplicate check, shared by
+ * findDuplicateCandidates (the Find Duplicates scan) and the Add Student form,
+ * so "looks like the same person" means the same thing on both screens.
+ *
+ *   - name_similar: Jaccard bigram similarity ≥ threshold
+ *   - name_subset:  every token of the shorter name appears in the longer one.
+ *     Needs ≥ 2 tokens in the shorter name, so a single shared surname does not
+ *     match every unrelated student who has it.
+ *
+ * @returns {{ score: number, reasons: string[] }}
+ */
+export function nameMatchReasons(nameA, nameB, threshold = DEDUP_NAME_THRESHOLD) {
+  const a = (nameA || '').toLowerCase()
+  const b = (nameB || '').toLowerCase()
+  const reasons = []
+
+  const score = similarity(a, b)
+  if (score >= threshold) reasons.push('name_similar')
+
+  const tokensA = a.split(/\s+/).filter(Boolean)
+  const tokensB = b.split(/\s+/).filter(Boolean)
+  const [shorter, longer] = tokensA.length <= tokensB.length
+    ? [tokensA, tokensB]
+    : [tokensB, tokensA]
+  if (shorter.length >= 2 && shorter.every(t => longer.includes(t))) {
+    reasons.push('name_subset')
+  }
+
+  return { score, reasons }
+}
+
+/**
  * Finds pairs of students that are likely the same person.
  *
  * Comparison is scoped within each branch group (students with the same
@@ -192,25 +224,7 @@ export function findDuplicateCandidates(students, opts = {}) {
       const a = group[i]
       const b = group[j]
 
-      const reasons = []
-
-      const score = similarity(
-        (a.canonical_name || '').toLowerCase(),
-        (b.canonical_name || '').toLowerCase(),
-      )
-      if (score >= threshold) reasons.push('name_similar')
-
-      // Token-subset: all tokens of the shorter name appear in the longer name.
-      // Requires ≥ 2 tokens in the shorter name to avoid false positives on
-      // single-word surnames that are shared across many unrelated students.
-      const tokensA = (a.canonical_name || '').toLowerCase().split(/\s+/).filter(Boolean)
-      const tokensB = (b.canonical_name || '').toLowerCase().split(/\s+/).filter(Boolean)
-      const [shorter, longer] = tokensA.length <= tokensB.length
-        ? [tokensA, tokensB]
-        : [tokensB, tokensA]
-      if (shorter.length >= 2 && shorter.every(t => longer.includes(t))) {
-        reasons.push('name_subset')
-      }
+      const { score, reasons } = nameMatchReasons(a.canonical_name, b.canonical_name, threshold)
 
       if (a.mobile && b.mobile && a.mobile === b.mobile) reasons.push('same_mobile')
 

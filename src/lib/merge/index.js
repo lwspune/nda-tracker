@@ -4,5 +4,6 @@ export { enrichWithRollNos,
          applyManualMatch }        from './rollEnrichment'
 export { findDuplicateCandidates,
          getUnmatchedExamNames,
-         findExamNameCandidates }   from './deduplication'
+         findExamNameCandidates,
+         nameMatchReasons }         from './deduplication'
 export { mergeStudentRecords }     from './recordMerge'
