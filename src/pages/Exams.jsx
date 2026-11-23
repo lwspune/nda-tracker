@@ -298,7 +298,7 @@ export default function ExamsPage() {
         title="Exams"
         sub={countLabel}
         actions={exams.length > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Sort exams"
               value={sortBy}

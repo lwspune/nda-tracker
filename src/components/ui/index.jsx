@@ -127,7 +127,10 @@ export function PageHeader({ title, sub, actions }) {
         <h1 className="text-[24px] font-extrabold text-ink tracking-tight leading-tight">{title}</h1>
         {sub && <p className="text-[13px] text-ink-2 mt-1">{sub}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
+      {/* Wraps, and may shrink to the screen: with flex-shrink-0 a row of buttons
+          wider than a phone overflowed, widening the whole page (2026-11-23). On a
+          wide screen the row still fits beside the title and nothing changes. */}
+      {actions && <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">{actions}</div>}
     </div>
   )
 }
