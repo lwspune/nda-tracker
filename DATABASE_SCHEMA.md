@@ -65,7 +65,7 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | `dob` | text | `''` | XLS-imported, kept as text |
 | `gender` | text | `''` | |
 | `email` | text | `''` | |
-| `eis_reg_no` | text | `''` | EIS registration number (external) |
+| `eis_reg_no` | text | `''` | EIS registration number (external). **Unique when non-blank** (`students_eis_reg_no_unique`, partial index, 2026-11-23); blank may repeat |
 | `registration_date` | text | `''` | YYYY-MM-DD; gates `regDate` analytics |
 | `branch` | text | `''` | LWS / APJSCH / ... |
 | `account_status` | text | `''` | Active / Quit / ... — display-only |
@@ -76,12 +76,15 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | `match_signatures` | text[] | `'{}'` | For dedup |
 | `parent_mobiles` | text[] | `'{}'` | Receivers for WhatsApp results |
 | `updated_at` | timestamptz | `now()` | |
+| `residential` | boolean | `true` | `false` = day-scholar; excluded from hostel/mess attendance. Not a cohort boundary (true for nearly everyone) |
 
 **FKs in:** `student_batches`, `student_attendance`, `student_logins`, `student_plans`, `student_fee_plans`, `fee_payments`.
 
 **`fees` jsonb was DROPPED 2026-09-10.** It held an all-`null` 8-key skeleton on 126 of 329 rows and a real value on **none** of them — it was mapped from the Student Search List's fee columns and then never wired up. It is not coming back: `loadExistingStudents` reads this table with `select('*')` in **every teacher session**, so any fee column here is fee data in every teacher's browser. Fee data lives in §11, behind a superadmin policy. `mergeStudents` and `mergeStudentRecords` have tests asserting they never put a `fees` key on a student record.
 
 **Import matching:** the student-import flow (`mergeStudents` in `src/lib/merge/mergeLogic.js`) tries `eis_reg_no` first, falls back to `mobile` (unique-hit only), then to `canonical_name` + `branch` (both non-empty, unique-hit only). Blank-EIS rows that find no match are skipped — never inserted as new — so the canonical identifier contract is preserved. See the import section in [`CLAUDE.md`](./CLAUDE.md).
+
+**Adding one student by hand — `add_student(p_student jsonb) → lws_id` (2026-11-23).** Students → ➕ Add Student calls this function; it is the only path that inserts a single student. It mints the next `LWS-<n>` under a transaction-scoped advisory lock and **inserts** (never upserts), writing the student and their `student_batches` rows in one transaction. `SECURITY INVOKER`, so `faculty_rw` RLS applies; refuses `app_metadata.role = 'teacher'` (42501). Re-checks the form's rules as the boundary (22023): name; 10-digit mobile and parent mobiles; branch in `faculty_state.branches`; batches in `syllabusBatches` and of that branch (`syllabusBatchBranches`); real `registration_date` and `dob`. A repeated non-blank EIS raises 23505 naming the holder. `name_variants` and `match_signatures` are derived server-side in the import's shape, so a later Excel import matches the student (by EIS, else by mobile, filling the EIS in). **EIS is optional here, mobile is required** — the opposite of the import's skip rule, on purpose: a walk-in is added before the office issues an EIS. Form rules: `src/lib/students/newStudent.js`. Behaviour check (rolls back, changes nothing): `supabase/tests/add_student.sql`. The Excel import still mints ids client-side — see `SUGGESTIONS.md` 2026-11-23.
 
 ### `student_batches` — many-to-many junction
 

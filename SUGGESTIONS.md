@@ -6,6 +6,20 @@ A running list of actionable improvements surfaced during `/update-docs` runs an
 
 ---
 
+## 2026-11-23
+
+### Teachers can write `students` and `student_batches` directly
+
+Found while building Add Student. Both tables carry one RLS policy, `faculty_rw` — `ALL` to `authenticated`, `using (true) with check (true)` — so any signed-in account, teachers included, can insert, edit or delete students and their batches through the REST API. Only the UI stops them (the Students page hides every write control outside admin mode). `add_student` refuses a teacher, but that is one door of many. Fix: split `faculty_rw` into a read policy for `authenticated` and write policies that exclude `app_metadata.role = 'teacher'`, the way `faculty_state`'s `faculty_write_*` policies do. The only client writers today are `studentSlice.js` and `batchSupabase.js` (the Settings → Batches rename/delete cascade), both admin surfaces, so the split should break nothing; re-grep before applying. Not done in that work: it changes RLS on two shipped tables and needs its own audit.
+
+### Attendance and Timetable still overflow a phone
+
+`PageHeader`'s button row now wraps (2026-11-23), along with the Students and Exams header rows inside it. Measured `document.documentElement.scrollWidth` on a 390px phone, before → after: Students 413 → 390, Exams 1071 → 390 — both fit now. Two pages are still wider than the screen for reasons inside the page, not the header: Attendance 469 → 469 (see the tab-strip entry, 2026-10-07) and Timetable 652 → 652 (the grid). Overflow anywhere widens the whole page and pushes the ≡ menu off-screen. Pairs with the `<main>` `min-w-0` entry (2026-10-01). Separately, each exam card's action row (WhatsApp Results / Send Absent Alert / Scan sheets) does not wrap, so the third button is cut off inside the card on a phone — it does not widen the page, it is just unreachable there.
+
+### The Excel import can still overwrite a student added at the same moment
+
+`add_student` mints the next LWS id under a lock and INSERTS. The import (`importStudentsFromExcel`) still mints in the browser with `nextLwsId` and **upserts the whole roster** on `lws_id`. If an admin picks an import file, someone else adds a student, and the import is then confirmed, the import mints the same id for its first new row and its upsert overwrites the hand-added student. The window is the time the import dialog stays open (the roster is read when the file is chosen). Fix: give new import rows no id and let the database mint them (e.g. route inserts through `add_student`, keeping the upsert for matched rows only). Low traffic today; one admin imports.
+
 ## 2026-10-23
 
 ### The lecture-miss alert has no server-side blocked-contact check
