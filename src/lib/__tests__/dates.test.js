@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fmtDate, fmtDateShort, fmtTimestamp } from '../dates'
+import { fmtDate, fmtDateShort, fmtTimestamp, fmtClock } from '../dates'
 
 // One date format for the whole app (2026-09-12): `12 Sep 2026`, day-first,
 // short month, no punctuation — plus a year-less `12 Sep` for dense lists that
@@ -111,5 +111,27 @@ describe('fmtTimestamp', () => {
     expect(fmtTimestamp('')).toBe('')
     expect(fmtTimestamp(null)).toBe('')
     expect(fmtTimestamp('rubbish')).toBe('')
+  })
+})
+
+// A Postgres `time` column comes back as 'HH:MM:SS'. Shown the way the punch
+// file and the parent's message write it.
+describe('fmtClock', () => {
+  it('renders a 24-hour time as a 12-hour clock', () => {
+    expect(fmtClock('13:45:00')).toBe('1:45 PM')
+    expect(fmtClock('08:05:00')).toBe('8:05 AM')
+    expect(fmtClock('15:57')).toBe('3:57 PM')
+  })
+
+  it('reads noon and midnight correctly', () => {
+    expect(fmtClock('12:10:00')).toBe('12:10 PM')
+    expect(fmtClock('00:05:00')).toBe('12:05 AM')
+  })
+
+  it("returns '' for missing or unreadable input", () => {
+    expect(fmtClock(null)).toBe('')
+    expect(fmtClock('')).toBe('')
+    expect(fmtClock('25:00:00')).toBe('')
+    expect(fmtClock('rubbish')).toBe('')
   })
 })

@@ -4,6 +4,7 @@ import { Card, CardTitle, StatCard, EmptyState } from '../../components/ui'
 import { useMode } from '../../context/ModeContext'
 import { supabase } from '../../lib/supabase'
 import AttendanceRings from '../Attendance/AttendanceRings'
+import PunchDays from './PunchDays'
 import useHolidays from '../../store/useHolidays'
 import { filterWorkingDays } from '../../lib/holidays'
 import RecentIncidents from './RecentIncidents'
@@ -66,7 +67,7 @@ export default function StudentView({ name, attendance: attendanceProp = null, l
     if (!supabase || !profile?.lwsId) { setFetchedAttendance([]); return }
     let cancelled = false
     supabase.from('student_attendance')
-      .select('date, status')
+      .select('date, status, in_time, out_time')
       .eq('lws_id', profile.lwsId)
       .then(({ data }) => { if (!cancelled) setFetchedAttendance(data || []) })
     return () => { cancelled = true }
@@ -424,6 +425,8 @@ export default function StudentView({ name, attendance: attendanceProp = null, l
             exams={normalizedExams}
             homework={homework}
           />
+          {/* Faculty only for now (owner, 2026-11-23); the student layout above returns early. */}
+          <PunchDays attendance={attendance} />
         </Card>
       )}
 
