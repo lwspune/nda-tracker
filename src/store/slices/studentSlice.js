@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase'
-import { mergeStudentRecords } from '../../lib/mergeStudents'
+import { mergeStudentRecords, nextLwsId } from '../../lib/mergeStudents'
 import { loadExistingStudents } from '../../lib/students/loadExistingStudents'
 import { cleanStaleAbsencesForVariant } from './absenceCleanup'
 import { getSession } from './session'
@@ -155,6 +155,54 @@ export const createStudentSlice = (set, get) => ({
     }
 
     return { added, updated, unchanged }
+  },
+
+  // Adds ONE student — the record checkNewStudent() built (src/lib/students/newStudent.js).
+  //
+  // Online it goes through the `add_student` database function, which mints the
+  // LWS id under a lock and inserts the student + batches in one transaction. The
+  // id is never minted here: the import's client-side nextLwsId() can hand two
+  // admins the same number, and its upsert lets the second overwrite the first.
+  //
+  // Unlike the other actions in this slice, a failure is RETURNED, not swallowed —
+  // the form has to tell the admin the student was not added, and why.
+  // Returns { ok: true, lwsId } | { ok: false, error }.
+  async addStudent(record) {
+    if (!record) return { ok: false, error: 'Nothing to save.' }
+
+    const session = await getSession()
+    if (session) {
+      try {
+        const { data, error } = await supabase.rpc('add_student', { p_student: record })
+        if (error) {
+          console.error('[students] add_student refused:', error)
+          return { ok: false, error: error.message || 'The student could not be added.' }
+        }
+        await refreshStudents(get)
+        return { ok: true, lwsId: data }
+      } catch (e) {
+        console.error('[students] add_student failed:', e)
+        return { ok: false, error: e?.message || 'The student could not be added.' }
+      }
+    }
+
+    // Local dev: students_db.json. One admin, one process, so minting here is safe.
+    try {
+      const existing = await fetch('/api/students-db').then(r => r.json())
+      const students = existing?.students || []
+      const eis = String(record.eis_reg_no || '').trim()
+      const holder = eis && students.find(s => String(s.eis_reg_no || '').trim() === eis)
+      if (holder) {
+        return { ok: false, error: `EIS ${eis} already belongs to ${holder.canonical_name} (${holder.lws_id}).` }
+      }
+      const lwsId = nextLwsId(students)
+      const added = { ...record, lws_id: lwsId, evalbee_roll_nos: [], email: record.email || '', quit_date: '' }
+      await persistStudentsDB(get, existing || {}, [...students, added])
+      return { ok: true, lwsId }
+    } catch (e) {
+      console.error('[students] add (dev) failed:', e)
+      return { ok: false, error: e?.message || 'The student could not be added.' }
+    }
   },
 
   async bulkAssignBatch(lwsIds, batchName) {

@@ -35,7 +35,12 @@ vi.mock('../StudentsTable', () => ({
   ),
 }))
 
+vi.mock('../../../components/students/AddStudentModal', () => ({
+  default: () => <div data-testid="add-student-modal" />,
+}))
+
 import StudentsPage from '../index'
+import { ModeContext } from '../../../context/ModeContext'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -108,6 +113,28 @@ describe('StudentsPage — active student replaces the table', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /back to list/i }))
     expect(mockStore.setActiveStudent).toHaveBeenCalledWith(null)
+  })
+})
+
+// ── Add Student ───────────────────────────────────────────────────────────────
+
+describe('StudentsPage — Add Student', () => {
+  it('an admin sees Add Student, and it opens the form', async () => {
+    renderPage()
+    const { default: userEvent } = await import('@testing-library/user-event')
+    const user = userEvent.setup()
+    expect(screen.queryByTestId('add-student-modal')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /add student/i }))
+    expect(screen.getByTestId('add-student-modal')).toBeInTheDocument()
+  })
+
+  it('a teacher does not see Add Student', () => {
+    render(
+      <ModeContext.Provider value="teacher">
+        <StudentsPage />
+      </ModeContext.Provider>,
+    )
+    expect(screen.queryByRole('button', { name: /add student/i })).not.toBeInTheDocument()
   })
 })
 

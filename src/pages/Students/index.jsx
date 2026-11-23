@@ -5,6 +5,7 @@ import { useMode } from '../../context/ModeContext'
 import StudentsTable from './StudentsTable'
 import StudentView from './StudentView'
 import ImportStudentsModal from '../../components/students/ImportStudentsModal'
+import AddStudentModal from '../../components/students/AddStudentModal'
 import ManageBatchBranchModal from './ManageBatchBranchModal'
 
 export default function StudentsPage() {
@@ -25,6 +26,7 @@ export default function StudentsPage() {
   const isAdmin = mode === 'admin'
 
   const [importOpen, setImportOpen] = useState(false)
+  const [addOpen, setAddOpen]       = useState(false)
   const [manageOpen, setManageOpen] = useState(false)
 
   // Build the table-friendly student list. Prefer the raw `studentList` (one row per
@@ -65,12 +67,18 @@ export default function StudentsPage() {
         title="Students"
         sub={`${students.length} students · click a name to drill in`}
         actions={isAdmin && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setManageOpen(true)}
               className="btn btn-secondary text-[13px]"
             >
               🏷️ Manage Batches &amp; Branches
+            </button>
+            <button
+              onClick={() => setAddOpen(true)}
+              className="btn btn-primary text-[13px]"
+            >
+              ➕ Add Student
             </button>
             <button
               onClick={() => setImportOpen(true)}
@@ -86,7 +94,7 @@ export default function StudentsPage() {
         <EmptyState
           icon="👤"
           title="No students yet"
-          sub="Import students or add an exam to get started"
+          sub="Add a student, import the EIS list, or add an exam to get started"
         />
       ) : activeStudent ? (
         <>
@@ -117,6 +125,7 @@ export default function StudentsPage() {
         />
       )}
 
+      {addOpen && <AddStudentModal onClose={() => setAddOpen(false)} />}
       {importOpen && <ImportStudentsModal onClose={() => setImportOpen(false)} />}
       {manageOpen && <ManageBatchBranchModal onClose={() => setManageOpen(false)} />}
     </div>
