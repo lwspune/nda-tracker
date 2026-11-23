@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   parsePunchSheet,
+  punchTimes,
+  toDbTime,
+  recentPunchDays,
   reportTimes,
   matchPunchRows,
   punchAttendanceRecords,
@@ -42,23 +45,29 @@ describe('parsePunchSheet', () => {
       row(2, '250629576', 'Arjun Bhayegave', '10:34 AM', '06:10 PM', 'P'),
     ))
     expect(rows).toEqual([
-      { regNo: '250522204', name: 'Sanmod Jambagi', batch: '11&12th Integrated 2-Year (25-27) - A', status: 'A', inTime: '', outTime: '' },
-      { regNo: '250629576', name: 'Arjun Bhayegave', batch: '11&12th Integrated 2-Year (25-27) - A', status: 'P', inTime: '10:34 AM', outTime: '06:10 PM' },
+      { regNo: '250522204', name: 'Sanmod Jambagi', batch: '11&12th Integrated 2-Year (25-27) - A', status: 'A', inTime: '', outTime: '', recentPunch: 'N/A' },
+      { regNo: '250629576', name: 'Arjun Bhayegave', batch: '11&12th Integrated 2-Year (25-27) - A', status: 'P', inTime: '10:34 AM', outTime: '06:10 PM', recentPunch: '10:34 AM' },
     ])
   })
 
-  // The notebook this replaces read column 5 ("Recent Punch") as the out time.
-  // A student who punched once then showed In 10:34, Out 10:34.
-  it('takes the out time from the Out Time column, never Recent Punch', () => {
-    const { rows } = parsePunchSheet(sheet(row(1, '250629576', 'Arjun', '10:34 AM', '', 'P', '10:34 AM')))
-    expect(rows[0].outTime).toBe('')
+  // The parser hands back the three columns as they are; which one is the
+  // in and which the out is decided once, by punchTimes.
+  it('reads the Recent Punch column as it is', () => {
+    const { rows } = parsePunchSheet(sheet(row(1, '261017457', 'Tejas', '01:45 PM', '', 'P', '03:57 PM')))
+    expect(rows[0]).toMatchObject({ inTime: '01:45 PM', outTime: '', recentPunch: '03:57 PM' })
+  })
+
+  it('throws when the Recent Punch column is missing, since the out time depends on it', () => {
+    const m = sheet()
+    m[1] = HEADER.filter(h => h !== 'Recent Punch')
+    expect(() => parsePunchSheet(m)).toThrow(/Recent Punch/)
   })
 
   it('finds columns by header, so a reordered export still reads correctly', () => {
     const m = [
       ['Punch_Monitor_list_23 Oct 2026'],
-      ['Att Status', 'Out Time', 'In Time', 'Name', 'Reg No.', 'Sr. No.'],
-      ['P', '06:00 PM', '08:30 AM', 'Asha', '260101001', 1],
+      ['Att Status', 'Out Time', 'Recent Punch', 'In Time', 'Name', 'Reg No.', 'Sr. No.'],
+      ['P', '06:00 PM', '06:00 PM', '08:30 AM', 'Asha', '260101001', 1],
     ]
     expect(parsePunchSheet(m).rows[0]).toMatchObject({
       regNo: '260101001', name: 'Asha', status: 'P', inTime: '08:30 AM', outTime: '06:00 PM',
@@ -99,6 +108,69 @@ describe('parsePunchSheet', () => {
 
   it('upper-cases the status', () => {
     expect(parsePunchSheet(sheet(row(1, '1', 'A', '', '', 'a'))).rows[0].status).toBe('A')
+  })
+})
+
+// The owner's rule (2026-11-23): the day's first punch is the in time, its
+// last punch the out time. Measured on the 18 Nov file: wherever Out Time is
+// filled it equals Recent Punch, but 8 of 57 present students had a later
+// swipe with Out Time left blank, and 2 had their only swipe filed under Out.
+describe('punchTimes', () => {
+  it('takes the last punch as the out time when EIS left Out Time blank', () => {
+    expect(punchTimes({ inTime: '01:45 PM', outTime: '', recentPunch: '03:57 PM' }))
+      .toEqual({ inTime: '01:45 PM', outTime: '03:57 PM' })
+  })
+
+  it('agrees with EIS when Out Time is filled', () => {
+    expect(punchTimes({ inTime: '08:35 AM', outTime: '06:10 PM', recentPunch: '06:10 PM' }))
+      .toEqual({ inTime: '08:35 AM', outTime: '06:10 PM' })
+  })
+
+  // The notebook this replaced printed In 10:34, Out 10:34 for one swipe.
+  it('leaves the out time empty when the student punched only once', () => {
+    expect(punchTimes({ inTime: '10:34 AM', outTime: '', recentPunch: '10:34 AM' }))
+      .toEqual({ inTime: '10:34 AM', outTime: '' })
+  })
+
+  it('reads a lone swipe that EIS filed under Out Time as the in time', () => {
+    expect(punchTimes({ inTime: '', outTime: '04:08 PM', recentPunch: '04:08 PM' }))
+      .toEqual({ inTime: '04:08 PM', outTime: '' })
+  })
+
+  it('orders by the clock, not by which column a time sits in', () => {
+    expect(punchTimes({ inTime: '09:00 AM', outTime: '', recentPunch: '08:00 AM' }))
+      .toEqual({ inTime: '08:00 AM', outTime: '09:00 AM' })
+  })
+
+  it('reads 12 PM as noon and 12 AM as midnight', () => {
+    expect(punchTimes({ inTime: '11:50 AM', outTime: '', recentPunch: '12:10 PM' }).outTime).toBe('12:10 PM')
+    expect(punchTimes({ inTime: '12:05 AM', outTime: '', recentPunch: '01:00 AM' }).inTime).toBe('12:05 AM')
+  })
+
+  it('returns no times when there is no clock time at all', () => {
+    expect(punchTimes({ inTime: '', outTime: '', recentPunch: 'N/A' })).toEqual({ inTime: '', outTime: '' })
+    expect(punchTimes({})).toEqual({ inTime: '', outTime: '' })
+  })
+
+  it('normalises the times it returns', () => {
+    expect(punchTimes({ inTime: ' 8:05 am', outTime: '', recentPunch: '06:10PM' }))
+      .toEqual({ inTime: '8:05 AM', outTime: '06:10 PM' })
+  })
+})
+
+describe('toDbTime', () => {
+  it('turns a 12-hour clock into 24-hour HH:MM for the time column', () => {
+    expect(toDbTime('01:45 PM')).toBe('13:45')
+    expect(toDbTime('8:05 AM')).toBe('08:05')
+    expect(toDbTime('12:10 PM')).toBe('12:10')
+    expect(toDbTime('12:05 AM')).toBe('00:05')
+  })
+
+  it('returns null for anything that is not a clock time', () => {
+    expect(toDbTime('')).toBeNull()
+    expect(toDbTime('N/A')).toBeNull()
+    expect(toDbTime('13:45 PM')).toBeNull()
+    expect(toDbTime(undefined)).toBeNull()
   })
 })
 
@@ -163,6 +235,19 @@ describe('matchPunchRows', () => {
     }])
   })
 
+  // The card posts inTime/outTime to the sender, which formats them with
+  // reportTimes; resolving here means the preview, the message and the saved
+  // record all carry the same two times.
+  it('carries the first and last punch, so a later swipe reaches the message', () => {
+    const { ready } = matchPunchRows([punch({ inTime: '01:45 PM', outTime: '', recentPunch: '03:57 PM' })], [student()])
+    expect(ready[0]).toMatchObject({ inTime: '01:45 PM', outTime: '03:57 PM', inText: '01:45 PM', outText: '03:57 PM' })
+  })
+
+  it('says Not punched out for a single swipe', () => {
+    const { ready } = matchPunchRows([punch({ inTime: '10:34 AM', outTime: '', recentPunch: '10:34 AM' })], [student()])
+    expect(ready[0]).toMatchObject({ inTime: '10:34 AM', outTime: '', outText: NOT_PUNCHED_OUT })
+  })
+
   it('lists a registration number the tracker does not know, and does not send it', () => {
     const r = matchPunchRows([punch({ regNo: '261021118', name: 'Shravani Vedpathak' })], [student()])
     expect(r.ready).toEqual([])
@@ -201,8 +286,9 @@ describe('matchPunchRows', () => {
 })
 
 describe('punchAttendanceRecords', () => {
-  const entry = (lwsId, status, name = lwsId) => ({ lwsId, name, status })
+  const entry = (lwsId, status, name = lwsId, inTime = '', outTime = '') => ({ lwsId, name, status, inTime, outTime })
   const match = (over = {}) => ({ ready: [], unmatched: [], otherBranch: [], blocked: [], ...over })
+  const NO_TIMES = { in_time: null, out_time: null }
 
   it("turns each matched LWS Pune student's P or A into an attendance record for the file's date", () => {
     const { records, skipped } = punchAttendanceRecords(
@@ -210,17 +296,35 @@ describe('punchAttendanceRecords', () => {
       '2026-10-23',
     )
     expect(records).toEqual([
-      { lws_id: 'LWS-1', date: '2026-10-23', status: 'P' },
-      { lws_id: 'LWS-2', date: '2026-10-23', status: 'A' },
+      { lws_id: 'LWS-1', date: '2026-10-23', status: 'P', ...NO_TIMES },
+      { lws_id: 'LWS-2', date: '2026-10-23', status: 'A', ...NO_TIMES },
     ])
     expect(skipped).toEqual([])
+  })
+
+  it('saves the in and out times as 24-hour clock times', () => {
+    const { records } = punchAttendanceRecords(
+      match({ ready: [entry('LWS-1', 'P', 'Tejas', '01:45 PM', '03:57 PM'), entry('LWS-2', 'P', 'Asha', '10:34 AM', '')] }),
+      '2026-11-18',
+    )
+    expect(records).toEqual([
+      { lws_id: 'LWS-1', date: '2026-11-18', status: 'P', in_time: '13:45', out_time: '15:57' },
+      { lws_id: 'LWS-2', date: '2026-11-18', status: 'P', in_time: '10:34', out_time: null },
+    ])
+  })
+
+  // Every record carries both keys, so a re-upload of a later download
+  // replaces the times as well as the status, never leaving a stale one.
+  it('saves no times for an absent student, even if the row carries one', () => {
+    const { records } = punchAttendanceRecords(match({ ready: [entry('LWS-2', 'A', 'X', '09:00 AM', '')] }), '2026-11-18')
+    expect(records).toEqual([{ lws_id: 'LWS-2', date: '2026-11-18', status: 'A', ...NO_TIMES }])
   })
 
   // Blocking stops messages, not the register: a blocked student who comes to
   // class is still present.
   it('records blocked students too', () => {
     const { records } = punchAttendanceRecords(match({ blocked: [entry('LWS-4', 'P')] }), '2026-10-23')
-    expect(records).toEqual([{ lws_id: 'LWS-4', date: '2026-10-23', status: 'P' }])
+    expect(records).toEqual([{ lws_id: 'LWS-4', date: '2026-10-23', status: 'P', ...NO_TIMES }])
   })
 
   it('never records a student it could not match, or one from another branch', () => {
@@ -237,11 +341,39 @@ describe('punchAttendanceRecords', () => {
       match({ ready: [entry('LWS-1', 'H', 'Student 1'), entry('LWS-2', '', 'Student 2'), entry('LWS-3', 'P')] }),
       '2026-10-23',
     )
-    expect(records).toEqual([{ lws_id: 'LWS-3', date: '2026-10-23', status: 'P' }])
+    expect(records).toEqual([{ lws_id: 'LWS-3', date: '2026-10-23', status: 'P', ...NO_TIMES }])
     expect(skipped).toEqual([{ name: 'Student 1', status: 'H' }, { name: 'Student 2', status: '' }])
   })
 
   it('records nothing without a date', () => {
     expect(punchAttendanceRecords(match({ ready: [entry('LWS-1', 'P')] }), null).records).toEqual([])
+  })
+})
+
+describe('recentPunchDays', () => {
+  const day = (date, status, in_time = null, out_time = null) => ({ date, status, in_time, out_time })
+
+  it('lists the newest days first, at most the number asked for', () => {
+    const rows = [
+      day('2026-11-16', 'P', '09:00:00', '17:00:00'),
+      day('2026-11-18', 'P', '13:45:00', '15:57:00'),
+      day('2026-11-17', 'A'),
+    ]
+    expect(recentPunchDays(rows, 2).map(r => r.date)).toEqual(['2026-11-18', '2026-11-17'])
+  })
+
+  // Days saved before times were kept, and branches without a punch file,
+  // would otherwise fill the list with dashes.
+  it('returns nothing when no day in the window has a time', () => {
+    expect(recentPunchDays([day('2026-11-18', 'P'), day('2026-11-17', 'A')], 14)).toEqual([])
+  })
+
+  it('keeps days without a time once any day in the window has one', () => {
+    const rows = [day('2026-11-18', 'P', '13:45:00', null), day('2026-11-17', 'L')]
+    expect(recentPunchDays(rows, 14)).toHaveLength(2)
+  })
+
+  it('copes with no rows', () => {
+    expect(recentPunchDays(undefined, 14)).toEqual([])
   })
 })

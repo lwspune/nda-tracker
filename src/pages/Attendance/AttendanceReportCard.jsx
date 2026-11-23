@@ -227,7 +227,8 @@ export default function AttendanceReportCard({ today }) {
       </div>
       <p className="text-[12px] text-ink-3 mb-3">
         After class, upload the day's Punch Monitor export from EIS. Saving records each {ATTENDANCE_REPORT_BRANCH} student
-        present or absent for the day; sending gives each student and their parents the in and out times, or Absent.
+        present or absent for the day, with their in time (first punch) and out time (last punch); sending gives each
+        student and their parents those times, or Absent.
       </p>
       {flowOff && <FlowOffNote flow="attendanceReport" className="block mb-3" />}
 

@@ -214,10 +214,11 @@ describe('AttendanceReportCard — sending', () => {
 })
 
 describe('AttendanceReportCard — saving attendance', () => {
+  // Present days carry the punch times (2026-11-23); an absent day carries none.
   const SAVED = [
-    { lws_id: 'LWS-1', date: '2026-10-23', status: 'P' },
-    { lws_id: 'LWS-2', date: '2026-10-23', status: 'A' },
-    { lws_id: 'LWS-4', date: '2026-10-23', status: 'P' },
+    { lws_id: 'LWS-1', date: '2026-10-23', status: 'P', in_time: '08:30', out_time: '18:00' },
+    { lws_id: 'LWS-2', date: '2026-10-23', status: 'A', in_time: null, out_time: null },
+    { lws_id: 'LWS-4', date: '2026-10-23', status: 'P', in_time: '08:30', out_time: '18:00' },
   ]
 
   it("saves each matched LWS Pune student's P or A, blocked included, and sends nothing", async () => {

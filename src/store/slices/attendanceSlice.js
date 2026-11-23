@@ -54,6 +54,11 @@ export const createAttendanceSlice = (set, get) => ({
   // and the nightly punch file. Neither file carries the L symbol, so an
   // existing Late mark is never overwritten — and when the Late marks cannot be
   // read, nothing is written at all, since any row could be one.
+  //
+  // Punch records also carry in_time/out_time (2026-11-23). On a Late-marked
+  // day only those two are written, scoped to status='L', so the mark stays and
+  // the arrival time — the one most worth having for a late student — is kept.
+  // XLS records carry neither key, so they never touch the times at all.
   // Returns { upserted, lateProtected, error }.
   async saveAttendanceRecords(records) {
     if (!records?.length) return { upserted: 0, lateProtected: 0, error: null }
@@ -73,16 +78,34 @@ export const createAttendanceSlice = (set, get) => ({
       return { upserted: 0, lateProtected: 0, error: `Nothing saved — could not check Late marks: ${selectError.message}` }
     }
     const lateKeys = new Set((lateRows ?? []).map(r => `${r.lws_id}|${r.date}`))
-    const filtered = records.filter(r => !lateKeys.has(`${r.lws_id}|${r.date}`))
+    const isLate = r => lateKeys.has(`${r.lws_id}|${r.date}`)
+    const filtered = records.filter(r => !isLate(r))
     const lateProtected = records.length - filtered.length
-    if (filtered.length === 0) return { upserted: 0, lateProtected, error: null }
 
-    const { error } = await supabase
+    if (filtered.length > 0) {
+      const { error } = await supabase
+        .from('student_attendance')
+        .upsert(filtered, { onConflict: 'lws_id,date' })
+      if (error) {
+        console.error('[attendance] upsert failed:', error)
+        return { upserted: 0, lateProtected, error: `Attendance not saved: ${error.message}` }
+      }
+    }
+
+    const lateTimed = records.filter(r => isLate(r) && ('in_time' in r || 'out_time' in r))
+    const results = await Promise.all(lateTimed.map(r => supabase
       .from('student_attendance')
-      .upsert(filtered, { onConflict: 'lws_id,date' })
-    if (error) {
-      console.error('[attendance] upsert failed:', error)
-      return { upserted: 0, lateProtected, error: `Attendance not saved: ${error.message}` }
+      .update({ in_time: r.in_time ?? null, out_time: r.out_time ?? null })
+      .eq('lws_id', r.lws_id)
+      .eq('date', r.date)
+      .eq('status', 'L')))
+    const failed = results.filter(res => res.error)
+    if (failed.length) {
+      console.error('[attendance] late punch-time update failed:', failed[0].error)
+      return {
+        upserted: filtered.length, lateProtected,
+        error: `Attendance saved, but in/out times for ${failed.length} Late-marked student(s) were not: ${failed[0].error.message}`,
+      }
     }
     return { upserted: filtered.length, lateProtected, error: null }
   },

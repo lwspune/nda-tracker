@@ -28,8 +28,15 @@ function makeStore(profileOverrides = {}) {
 // Chainable query-builder mock. `select`/`eq`/`in`/`delete` all return the builder.
 // Awaiting the builder resolves to `{ data, error }`.
 // `upsert(...)` returns its own promise (terminal).
-function makeQueryBuilder({ data = [], error = null, upsertError = null } = {}) {
+function makeQueryBuilder({ data = [], error = null, upsertError = null, updateError = null } = {}) {
   const builder = {}
+  // `update(...)` starts its own chain: `.eq()` filters, awaited → { error }.
+  const updateChain = {}
+  updateChain.eq   = vi.fn(() => updateChain)
+  updateChain.then = (onFulfilled, onRejected) =>
+    Promise.resolve({ error: updateError }).then(onFulfilled, onRejected)
+  builder.update = vi.fn(() => updateChain)
+  builder.updateChain = updateChain
   builder.select = vi.fn(() => builder)
   builder.eq     = vi.fn(() => builder)
   builder.in     = vi.fn(() => builder)
@@ -44,11 +51,11 @@ function makeQueryBuilder({ data = [], error = null, upsertError = null } = {}) 
   return builder
 }
 
-function mockSupabase({ sessionActive = true, upsertError = null, lateRows = [] } = {}) {
+function mockSupabase({ sessionActive = true, upsertError = null, updateError = null, lateRows = [] } = {}) {
   supabase.auth.getSession.mockResolvedValue({
     data: { session: sessionActive ? { user: { id: 'admin' } } : null },
   })
-  const builder = makeQueryBuilder({ data: lateRows, upsertError })
+  const builder = makeQueryBuilder({ data: lateRows, upsertError, updateError })
   supabase.from.mockReturnValue(builder)
   return { builder, mockUpsert: builder.upsert }
 }
@@ -278,6 +285,61 @@ describe('saveAttendanceRecords', () => {
     expect(builder.upsert).not.toHaveBeenCalled()
     expect(result.matched).toBe(2)
     expect(result.error).toMatch(/timeout/)
+  })
+
+  // ── punch times (2026-11-23) ──
+  const TIMED = [
+    { lws_id: 'LWS-001', date: '2026-11-18', status: 'P', in_time: '09:20', out_time: '15:57' },
+    { lws_id: 'LWS-002', date: '2026-11-18', status: 'P', in_time: '08:30', out_time: null },
+  ]
+
+  it('saves the punch times with the status', async () => {
+    const { mockUpsert, builder } = mockSupabase()
+    const { slice } = makeStore()
+    await slice.saveAttendanceRecords(TIMED)
+    expect(mockUpsert).toHaveBeenCalledWith(TIMED, { onConflict: 'lws_id,date' })
+    expect(builder.update).not.toHaveBeenCalled()
+  })
+
+  // A late student's arrival time is the one most worth keeping, so the Late
+  // mark is kept and only the times are written onto it.
+  it('writes only the times onto a Late-marked day, leaving the L in place', async () => {
+    const { mockUpsert, builder } = mockSupabase({ lateRows: [{ lws_id: 'LWS-001', date: '2026-11-18' }] })
+    const { slice } = makeStore()
+    const result = await slice.saveAttendanceRecords(TIMED)
+    expect(mockUpsert.mock.calls[0][0]).toEqual([TIMED[1]])
+    expect(builder.update).toHaveBeenCalledOnce()
+    expect(builder.update).toHaveBeenCalledWith({ in_time: '09:20', out_time: '15:57' })
+    expect(builder.updateChain.eq.mock.calls).toEqual([
+      ['lws_id', 'LWS-001'], ['date', '2026-11-18'], ['status', 'L'],
+    ])
+    expect(result).toEqual({ upserted: 1, lateProtected: 1, error: null })
+  })
+
+  it('writes the times onto Late days even when every row is Late', async () => {
+    const { mockUpsert, builder } = mockSupabase({
+      lateRows: [{ lws_id: 'LWS-001', date: '2026-11-18' }, { lws_id: 'LWS-002', date: '2026-11-18' }],
+    })
+    const { slice } = makeStore()
+    await slice.saveAttendanceRecords(TIMED)
+    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(builder.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports Late times that could not be saved', async () => {
+    mockSupabase({ lateRows: [{ lws_id: 'LWS-001', date: '2026-11-18' }], updateError: { message: 'denied' } })
+    const { slice } = makeStore()
+    const result = await slice.saveAttendanceRecords(TIMED)
+    expect(result.upserted).toBe(1)
+    expect(result.error).toMatch(/Late.*denied/)
+  })
+
+  // The XLS import carries no times; it must not touch a Late day at all.
+  it('leaves a Late day untouched when the records carry no times', async () => {
+    const { builder } = mockSupabase({ lateRows: [{ lws_id: 'LWS-001', date: '2026-10-23' }] })
+    const { slice } = makeStore()
+    await slice.saveAttendanceRecords(RECORDS)
+    expect(builder.update).not.toHaveBeenCalled()
   })
 })
 
