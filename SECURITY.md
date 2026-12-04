@@ -49,6 +49,7 @@ Four distinct auth paths, each with different trust assumptions.
 - `timetableAccess` is a **real database boundary**, enforced by the function below.
 - `reportsAccess` is a **visibility** gate only; the page reads tables every staff session can already read and sends nothing.
 - `resultsAccess` (2026-12-04) is a **visibility** gate only: it shows the Exams page's upload controls. `exams` / `exam_results` / `exam_absences` RLS is `authenticated`, so any teacher session can already write them (see Known gaps).
+- `attendanceLogsAccess` (2026-12-04) is a **visibility** gate only: it shows Attendance → Lecture log and Homework / Notes, without their send buttons. `lecture_absences` / `lecture_submissions` / `homework_pending` RLS is `authenticated`; the send endpoints 403 every teacher regardless.
 
 - **`public.save_timetable(p_patch, p_known_version)`** is the project's **first `SECURITY DEFINER` function**, and the only way a teacher can change `faculty_state`. It:
   - admits only callers with `app_metadata.role='teacher'` whose teacher record has `timetableAccess: true`. The record is matched by the JWT email and read from the **live** row, so switching the permission off takes effect on the next save;
