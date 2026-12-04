@@ -39,6 +39,17 @@ export const STAFF_PERMISSIONS = [
     description: 'Build each student\'s monthly report for download (PDF, Word, ZIP). Sends nothing to parents.',
     badge: '📨 monthly reports',
   },
+  {
+    // Shows the Exams page's upload controls (+ Add Exam, + Offline marks,
+    // Update Results / Tags, Edit marks) to the teacher. Never the WhatsApp
+    // sends, delete, or scanning — those stay admin. Visibility only: the exam
+    // tables' RLS is `authenticated`, same posture as the hostel switch.
+    key: 'results',
+    field: 'resultsAccess',
+    label: 'Upload exam results',
+    description: 'Add exams and correct their results: Evalbee results + tags, offline marks. Cannot send results to parents or delete an exam.',
+    badge: '📊 uploads results',
+  },
 ]
 
 const BY_KEY = Object.fromEntries(STAFF_PERMISSIONS.map(p => [p.key, p]))

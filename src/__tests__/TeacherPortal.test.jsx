@@ -7,12 +7,16 @@ const state = {
   loadRemoteData: vi.fn(),
   loadExamsFromSupabase: vi.fn().mockResolvedValue(),
   loadQuizzesFromSupabase: vi.fn().mockResolvedValue(),
+  loadStudentsFromSupabase: vi.fn().mockResolvedValue(),
   timetableTeachers: [],
 }
 vi.mock('../store/useStore', () => ({
   default: selector => selector(state),
 }))
-vi.mock('../store/persist', () => ({ loadFromSupabase: vi.fn().mockResolvedValue(null) }))
+vi.mock('../store/persist', () => ({ loadFromSupabase: vi.fn(() => Promise.resolve(persistBlob.data)) }))
+// What loadFromSupabase returns; the permission is read from ITS teacher list,
+// since the store's is not set until loadRemoteData runs.
+const persistBlob = { data: null }
 
 // Stub the pages and chrome: this suite is about which page a teacher may reach.
 vi.mock('../pages/MonthlyReports', () => ({ default: () => <div data-testid="monthly-reports" /> }))
@@ -21,6 +25,10 @@ vi.mock('../components/layout/Sidebar', () => ({
   default: ({ grants = [] }) => <div data-testid="sidebar">{grants.join(',')}</div>,
 }))
 vi.mock('../components/layout/StaleDataBanner', () => ({ default: () => null }))
+vi.mock('../pages/Exams', () => ({
+  default: ({ canUploadResults }) => <div data-testid="exams" data-can-upload={String(!!canUploadResults)} />,
+}))
+vi.mock('../components/upload/UploadModal', () => ({ default: () => <div data-testid="upload-modal" /> }))
 
 import { TeacherPortal } from '../App'
 
@@ -28,6 +36,8 @@ const SESSION = { user: { email: 'asha@lwspune.com' } }
 
 beforeEach(() => {
   state.activePage = 'monthlyReports'
+  persistBlob.data = null
+  vi.clearAllMocks()
 })
 
 describe('TeacherPortal — Monthly Reports permission', () => {
@@ -46,5 +56,45 @@ describe('TeacherPortal — Monthly Reports permission', () => {
     expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
     expect(screen.queryByTestId('monthly-reports')).not.toBeInTheDocument()
     expect(screen.getByTestId('sidebar')).not.toHaveTextContent('reports')
+  })
+})
+
+describe('TeacherPortal — Upload exam results permission', () => {
+  it('lets a teacher with the results switch upload on the Exams page', async () => {
+    state.activePage = 'exams'
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', resultsAccess: true }]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('exams')).toHaveAttribute('data-can-upload', 'true')
+    expect(screen.getByTestId('upload-modal')).toBeInTheDocument()
+  })
+
+  // The blob's studentProfiles is a cache; an upload matches names, stamps
+  // batches and flags absentees against it, so it needs the live roster.
+  it('loads the live student roster for a teacher with the results switch', async () => {
+    const teachers = [{ id: 't1', email: 'asha@lwspune.com', resultsAccess: true }]
+    persistBlob.data = { timetableTeachers: teachers }
+    state.timetableTeachers = teachers
+    state.activePage = 'exams'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('exams')
+    expect(state.loadStudentsFromSupabase).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not load the roster for a teacher without it', async () => {
+    const teachers = [{ id: 't1', email: 'asha@lwspune.com', reportsAccess: true }]
+    persistBlob.data = { timetableTeachers: teachers }
+    state.timetableTeachers = teachers
+    state.activePage = 'exams'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('exams')
+    expect(state.loadStudentsFromSupabase).not.toHaveBeenCalled()
+  })
+
+  it('keeps the Exams page read-only and the wizard unmounted without it', async () => {
+    state.activePage = 'exams'
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', reportsAccess: true }]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('exams')).toHaveAttribute('data-can-upload', 'false')
+    expect(screen.queryByTestId('upload-modal')).not.toBeInTheDocument()
   })
 })

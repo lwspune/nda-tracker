@@ -395,6 +395,72 @@ describe('Exams page — re-upload buttons (faculty mode)', () => {
   })
 })
 
+// ── Teacher with the "Upload exam results" permission ────────────────────────
+//
+// Settings → Teachers → "Upload exam results" (resultsAccess). TeacherPortal
+// passes canUploadResults; the page shows the upload/correct-results controls
+// and NOTHING that sends to parents or deletes.
+
+describe('Exams page — teacher upload permission', () => {
+  beforeEach(() => { useMode.mockReturnValue('teacher') })
+
+  const UPLOAD_CONTROLS = [/add exam/i, /offline marks/i, /update results/i, /update tags/i]
+
+  it('shows no upload controls to a teacher without the permission', () => {
+    setExams([makeExam(), makeWrittenExam()])
+    renderExams()
+    for (const name of [...UPLOAD_CONTROLS, /edit marks/i]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it('shows Add Exam, Offline marks and the MCQ re-uploads to a teacher with it', () => {
+    setExams([makeExam()])
+    render(<ExamsPage canUploadResults />)
+    for (const name of UPLOAD_CONTROLS) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+  })
+
+  it('shows Edit marks on a written exam to a teacher with it', () => {
+    setExams([makeWrittenExam()])
+    render(<ExamsPage canUploadResults />)
+    expect(screen.getByRole('button', { name: /edit marks/i })).toBeInTheDocument()
+  })
+
+  // Sending stays admin-side; delete and scanning were not asked for.
+  it('never shows the send, delete, scan or bank controls to a teacher', () => {
+    setExams([makeExam({
+      questions: [{ q: 1, chapter: 'Algebra', subtopic: 'Equations',
+                    questionId: '11111111-1111-4111-8111-111111111111' }],
+    })])
+    render(<ExamsPage canUploadResults />)
+    for (const name of [/whatsapp results/i, /absent alert/i, /delete exam/i, /scan sheets/i, /refresh from bank/i]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+  })
+
+  it('opens the upload wizard and the results re-upload', async () => {
+    const user = userEvent.setup()
+    const exam = makeExam()
+    setExams([exam])
+    render(<ExamsPage canUploadResults />)
+    await user.click(screen.getByRole('button', { name: /add exam/i }))
+    expect(mockStore.openUploadModal).toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /update results/i }))
+    expect(screen.getByTestId('reupload-results-modal')).toHaveAttribute('data-exam-id', exam.id)
+  })
+
+  // The prop opens controls for a teacher only; it must not hide them from an admin.
+  it('leaves the admin view unchanged', () => {
+    useMode.mockReturnValue('admin')
+    setExams([makeExam()])
+    renderExams()
+    expect(screen.getByRole('button', { name: /delete exam/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add exam/i })).toBeInTheDocument()
+  })
+})
+
 // ── Written exams — the re-upload buttons don't apply ────────────────────────
 //
 // Both re-upload paths are MCQ-only by construction: ReuploadResultsModal parses

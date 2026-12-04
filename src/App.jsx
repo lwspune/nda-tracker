@@ -313,6 +313,7 @@ export function TeacherPortal({ session, onLogout }) {
   const loadRemoteData          = useStore(s => s.loadRemoteData)
   const loadExamsFromSupabase   = useStore(s => s.loadExamsFromSupabase)
   const loadQuizzesFromSupabase = useStore(s => s.loadQuizzesFromSupabase)
+  const loadStudents            = useStore(s => s.loadStudentsFromSupabase)
   const setActivePage           = useStore(s => s.setActivePage)
   const activePage              = useStore(s => s.activePage)
   const teachers                = useStore(s => s.timetableTeachers)
@@ -328,11 +329,21 @@ export function TeacherPortal({ session, onLogout }) {
     .filter(p => hasPermission(teachers, session?.user?.email, p.key))
     .map(p => p.key)
   const reportsAccess = grants.includes('reports')
+  // "Upload exam results": the Exams page shows its upload controls, and the
+  // wizard they open is mounted. Without it the wizard is not in the tree at all.
+  const resultsAccess = grants.includes('results')
 
   useEffect(() => {
     async function loadAll() {
       const data = await loadFromSupabase()
       if (data) loadRemoteData(data)
+      // An upload matches names, stamps batches and flags absentees against the
+      // roster, and the blob's studentProfiles is only a cache (same reason as
+      // StaffCaptureRoute). Read from the blob just loaded — the store's teacher
+      // list is the pre-load render's.
+      if (hasPermission(data?.timetableTeachers, session?.user?.email, 'results')) {
+        await loadStudents()
+      }
       await loadExamsFromSupabase()
       await loadQuizzesFromSupabase()
       // Filing today's periods is the job a teacher opens this for — land there,
@@ -347,7 +358,7 @@ export function TeacherPortal({ session, onLogout }) {
     schoolAttendance: <SchoolAttendancePage email={session?.user?.email} onLogout={onLogout} />,
     hostelAttendance: <HostelAttendancePage email={session?.user?.email} onLogout={onLogout} />,
     dashboard:  <DashboardPage />,
-    exams:      <ExamsPage />,
+    exams:      <ExamsPage canUploadResults={resultsAccess} />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
     homework:   <HomeworkPage email={session?.user?.email} />,
@@ -381,6 +392,7 @@ export function TeacherPortal({ session, onLogout }) {
             {pages[activePage] ?? <DashboardPage />}
           </main>
         </div>
+        {resultsAccess && <UploadModal />}
       </div>
     </ModeContext.Provider>
   )

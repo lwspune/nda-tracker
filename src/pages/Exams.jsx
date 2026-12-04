@@ -23,7 +23,10 @@ import { isStaleChunkError, STALE_CHUNK_MESSAGE } from '../lib/chunkError'
 import { parseFailedNames } from '../lib/sendLog'
 import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
 
-export default function ExamsPage() {
+// canUploadResults — a teacher holding Settings → Teachers → "Upload exam
+// results" (TeacherPortal passes it). Opens the upload/correct controls only;
+// sending, delete and scanning stay admin.
+export default function ExamsPage({ canUploadResults = false }) {
   const exams = useStore(s => s.exams)
   const studentProfiles = useStore(s => s.studentProfiles)
   const deleteExam = useStore(s => s.deleteExam)
@@ -53,6 +56,8 @@ export default function ExamsPage() {
   const setExamAbsenceSendHistory  = useStore(s => s.setExamAbsenceSendHistory)
   const markExamAbsencesNotified   = useStore(s => s.markExamAbsencesNotified)
   const mode = useMode()
+  const isAdmin   = mode === 'admin'
+  const canUpload = isAdmin || (mode === 'teacher' && canUploadResults)
 
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [branchFilter, setBranchFilter]   = useState('all')
@@ -350,7 +355,7 @@ export default function ExamsPage() {
                 ))}
               </select>
             )}
-            {mode === 'admin' && (
+            {canUpload && (
               <>
                 <button onClick={() => setOfflineModalOpen(true)} className="btn btn-secondary">
                   + Offline marks
@@ -505,9 +510,12 @@ export default function ExamsPage() {
                       ) : null}
                     />
 
-                    {mode === 'admin' && (
+                    {/* A teacher with the results permission gets the upload /
+                        correct controls only; sends, scan, bank and delete are
+                        each gated isAdmin below. */}
+                    {canUpload && (
                       <div className="flex items-center gap-1 flex-shrink-0 flex-wrap">
-                        {exam.students.length > 0 && (() => {
+                        {isAdmin && exam.students.length > 0 && (() => {
                           const history = whatsappSendHistory[exam.id]
                           return (
                             <button
@@ -526,7 +534,7 @@ export default function ExamsPage() {
                             </button>
                           )
                         })()}
-                        {(() => {
+                        {isAdmin && (() => {
                           const history = examAbsenceSendHistory[exam.id]
                           return (
                             <button
@@ -561,13 +569,15 @@ export default function ExamsPage() {
                                 that from a list of every MCQ exam the school has
                                 run, on a phone, over a stack of paper, was the
                                 slowest part of the job. */}
-                            <button
-                              onClick={() => setScanExam(exam.id)}
-                              className="btn btn-sm btn-secondary text-[11px] min-h-[44px]"
-                              title="Read filled OMR answer sheets into this exam"
-                            >
-                              🫧 Scan sheets
-                            </button>
+                            {isAdmin && (
+                              <button
+                                onClick={() => setScanExam(exam.id)}
+                                className="btn btn-sm btn-secondary text-[11px] min-h-[44px]"
+                                title="Read filled OMR answer sheets into this exam"
+                              >
+                                🫧 Scan sheets
+                              </button>
+                            )}
                             <button
                               onClick={() => setReuploadResultsExam(exam)}
                               className="btn btn-sm btn-secondary text-[11px] min-h-[44px]"
@@ -585,7 +595,7 @@ export default function ExamsPage() {
                             {/* Only for papers carrying PYQ Vault ids — there is
                                 nothing to pull otherwise, and a button that cannot
                                 work is worse than a missing one. */}
-                            {bankQuestionIds(exam).length > 0 && (
+                            {isAdmin && bankQuestionIds(exam).length > 0 && (
                               <button
                                 onClick={() => setRefreshBankExam(exam)}
                                 className="btn btn-sm btn-secondary text-[11px] min-h-[44px]"
@@ -604,15 +614,17 @@ export default function ExamsPage() {
                             ✏️ Edit marks
                           </button>
                         )}
-                        <button
-                          onClick={() => confirm(`Delete "${exam.name}"?`) && deleteExam(exam.id)}
-                          className="text-ink-3 hover:text-danger text-[18px] transition-colors
-                                     min-h-[44px] w-[44px] flex items-center justify-center"
-                          aria-label={`Delete exam ${exam.name}`}
-                          title="Delete exam"
-                        >
-                          ×
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => confirm(`Delete "${exam.name}"?`) && deleteExam(exam.id)}
+                            className="text-ink-3 hover:text-danger text-[18px] transition-colors
+                                       min-h-[44px] w-[44px] flex items-center justify-center"
+                            aria-label={`Delete exam ${exam.name}`}
+                            title="Delete exam"
+                          >
+                            ×
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

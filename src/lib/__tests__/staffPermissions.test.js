@@ -10,11 +10,12 @@ const STAFF = [
   { id: 't3', name: 'Both Sir',      email: 'both@lwspune.com', hostelAccess: true, timetableAccess: true },
   { id: 't4', name: 'No Email Mam',  timetableAccess: true },
   { id: 't5', name: 'Reports Mam',   email: 'reports@lwspune.com', reportsAccess: true },
+  { id: 't6', name: 'Results Mam',   email: 'results@lwspune.com', resultsAccess: true },
 ]
 
 describe('STAFF_PERMISSIONS registry', () => {
-  it('lists hostel, timetable and reports, each with a unique key, field and a label', () => {
-    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(['hostel', 'timetable', 'reports'])
+  it('lists hostel, timetable, reports and results, each with a unique key, field and a label', () => {
+    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(['hostel', 'timetable', 'reports', 'results'])
     const fields = STAFF_PERMISSIONS.map(p => p.field)
     expect(new Set(fields).size).toBe(fields.length)
     for (const p of STAFF_PERMISSIONS) {
@@ -29,6 +30,7 @@ describe('STAFF_PERMISSIONS registry', () => {
     expect(STAFF_PERMISSIONS.find(p => p.key === 'hostel').field).toBe('hostelAccess')
     expect(STAFF_PERMISSIONS.find(p => p.key === 'timetable').field).toBe('timetableAccess')
     expect(STAFF_PERMISSIONS.find(p => p.key === 'reports').field).toBe('reportsAccess')
+    expect(STAFF_PERMISSIONS.find(p => p.key === 'results').field).toBe('resultsAccess')
   })
 })
 
@@ -42,6 +44,9 @@ describe('hasPermission', () => {
     expect(hasPermission(STAFF, 'reports@lwspune.com', 'reports')).toBe(true)
     expect(hasPermission(STAFF, 'reports@lwspune.com', 'timetable')).toBe(false)
     expect(hasPermission(STAFF, 'asha@lwspune.com', 'reports')).toBe(false)
+    expect(hasPermission(STAFF, 'results@lwspune.com', 'results')).toBe(true)
+    expect(hasPermission(STAFF, 'results@lwspune.com', 'reports')).toBe(false)
+    expect(hasPermission(STAFF, 'asha@lwspune.com', 'results')).toBe(false)
   })
 
   it('matches email regardless of case and surrounding whitespace', () => {
