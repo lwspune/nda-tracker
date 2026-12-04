@@ -52,7 +52,7 @@ Write path: dev mode writes to a local JSON file via a Vite plugin; production a
 
 A concrete trace that touches every layer.
 
-1. An admin drops an Excel file (Evalbee results + tag sheet) into `UploadModal`. The browser parses both with `xlsx` ([`src/lib/excel.js`](src/lib/excel.js)), producing an in-memory `exam` object with `questions[]` and `students[]`.
+1. An admin (or a teacher holding the `results` permission) drops an Excel file (Evalbee results + tag sheet) into `UploadModal`. The browser parses both with `xlsx` ([`src/lib/excel.js`](src/lib/excel.js)), producing an in-memory `exam` object with `questions[]` and `students[]`.
 2. The modal calls `addExam(exam)` on the Zustand store ([`src/store/slices/examsSlice.js`](src/store/slices/examsSlice.js)).
 3. `addExam` is **dual-path**:
    - It updates the in-store `exams[]` array and calls `_save()` so the JSONB blob (in dev: `data/faculty-data.json`; in prod: `faculty_state.data`) reflects the change.
@@ -255,6 +255,7 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | Feature | Admin | Teacher | Student |
 |---|---|---|---|
 | Add/delete exams, re-upload, edit questions | ✓ | — | — |
+| Add exams + re-upload results/tags + offline marks / Edit marks (Exams page) | ✓ | only with the `results` permission (Settings → Teachers); any batch; never delete, send, scan or Refresh from bank | — |
 | Daily Quiz page — author / publish / delete / Copy-link | ✓ | ✓ | — |
 | Daily Quiz Results dashboard | ✓ | ✓ | — |
 | Take a quiz (portal section or `?quiz=` link) | — | — | ✓ |
