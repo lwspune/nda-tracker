@@ -11,11 +11,12 @@ const STAFF = [
   { id: 't4', name: 'No Email Mam',  timetableAccess: true },
   { id: 't5', name: 'Reports Mam',   email: 'reports@lwspune.com', reportsAccess: true },
   { id: 't6', name: 'Results Mam',   email: 'results@lwspune.com', resultsAccess: true },
+  { id: 't7', name: 'Logs Mam',      email: 'logs@lwspune.com', attendanceLogsAccess: true },
 ]
 
 describe('STAFF_PERMISSIONS registry', () => {
-  it('lists hostel, timetable, reports and results, each with a unique key, field and a label', () => {
-    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(['hostel', 'timetable', 'reports', 'results'])
+  it('lists hostel, timetable, reports, results and attendance logs, each with a unique key, field and a label', () => {
+    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(['hostel', 'timetable', 'reports', 'results', 'attendanceLogs'])
     const fields = STAFF_PERMISSIONS.map(p => p.field)
     expect(new Set(fields).size).toBe(fields.length)
     for (const p of STAFF_PERMISSIONS) {
@@ -31,6 +32,7 @@ describe('STAFF_PERMISSIONS registry', () => {
     expect(STAFF_PERMISSIONS.find(p => p.key === 'timetable').field).toBe('timetableAccess')
     expect(STAFF_PERMISSIONS.find(p => p.key === 'reports').field).toBe('reportsAccess')
     expect(STAFF_PERMISSIONS.find(p => p.key === 'results').field).toBe('resultsAccess')
+    expect(STAFF_PERMISSIONS.find(p => p.key === 'attendanceLogs').field).toBe('attendanceLogsAccess')
   })
 })
 
@@ -47,6 +49,9 @@ describe('hasPermission', () => {
     expect(hasPermission(STAFF, 'results@lwspune.com', 'results')).toBe(true)
     expect(hasPermission(STAFF, 'results@lwspune.com', 'reports')).toBe(false)
     expect(hasPermission(STAFF, 'asha@lwspune.com', 'results')).toBe(false)
+    expect(hasPermission(STAFF, 'logs@lwspune.com', 'attendanceLogs')).toBe(true)
+    expect(hasPermission(STAFF, 'logs@lwspune.com', 'results')).toBe(false)
+    expect(hasPermission(STAFF, 'asha@lwspune.com', 'attendanceLogs')).toBe(false)
   })
 
   it('matches email regardless of case and surrounding whitespace', () => {

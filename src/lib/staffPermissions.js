@@ -50,6 +50,18 @@ export const STAFF_PERMISSIONS = [
     description: 'Add exams and correct their results: Evalbee results + tags, offline marks. Cannot send results to parents or delete an exam.',
     badge: '📊 uploads results',
   },
+  {
+    // Shows Attendance → Lecture log and Homework / Notes to the teacher, for
+    // every batch (not only their own periods, which My Lectures covers).
+    // Capture only: the parent WhatsApp send buttons stay hidden, and every send
+    // endpoint 403s role='teacher' regardless. Visibility only: lecture_absences,
+    // lecture_submissions and homework_pending RLS is `authenticated`.
+    key: 'attendanceLogs',
+    field: 'attendanceLogsAccess',
+    label: 'Lecture log & homework',
+    description: 'Mark lecture absentees and homework / notes defaulters for any batch. Cannot send the WhatsApp alerts to parents.',
+    badge: '📋 lecture log & homework',
+  },
 ]
 
 const BY_KEY = Object.fromEntries(STAFF_PERMISSIONS.map(p => [p.key, p]))

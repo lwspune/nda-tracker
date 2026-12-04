@@ -332,6 +332,8 @@ export function TeacherPortal({ session, onLogout }) {
   // "Upload exam results": the Exams page shows its upload controls, and the
   // wizard they open is mounted. Without it the wizard is not in the tree at all.
   const resultsAccess = grants.includes('results')
+  // "Lecture log & homework": Attendance shows those two tabs, capture only.
+  const attendanceLogsAccess = grants.includes('attendanceLogs')
 
   useEffect(() => {
     async function loadAll() {
@@ -341,7 +343,9 @@ export function TeacherPortal({ session, onLogout }) {
       // roster, and the blob's studentProfiles is only a cache (same reason as
       // StaffCaptureRoute). Read from the blob just loaded — the store's teacher
       // list is the pre-load render's.
-      if (hasPermission(data?.timetableTeachers, session?.user?.email, 'results')) {
+      // The lecture log and homework tabs build their rosters from it too.
+      if (hasPermission(data?.timetableTeachers, session?.user?.email, 'results')
+        || hasPermission(data?.timetableTeachers, session?.user?.email, 'attendanceLogs')) {
         await loadStudents()
       }
       await loadExamsFromSupabase()
@@ -363,7 +367,7 @@ export function TeacherPortal({ session, onLogout }) {
     quizzes:    <QuizzesPage />,
     homework:   <HomeworkPage email={session?.user?.email} />,
     students:   <StudentsPage />,
-    attendance: <AttendancePage />,
+    attendance: <AttendancePage canFileLogs={attendanceLogsAccess} />,
     toppers:    <ToppersPage />,
     syllabus:   <SyllabusPage />,
     timetable:  <TimetablePage canEdit={timetableAccess} />,

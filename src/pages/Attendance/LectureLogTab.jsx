@@ -376,7 +376,8 @@ export default function LectureLogTab({ initialDate, initialBatch, onSend }) {
             </div>
           </div>
         )}
-        <div className="ml-auto">
+        {/* No onSend = capture only (a teacher): no send button at all. */}
+        {onSend && <div className="ml-auto">
           {(() => {
             const history = batchName ? lectureMissSendHistory?.[`${date}|${batchName}`] : null
             const disabled = totalAbsences === 0 || flowOff
@@ -429,7 +430,7 @@ export default function LectureLogTab({ initialDate, initialBatch, onSend }) {
             )
           })()}
           {flowOff && <FlowOffNote flow="lectureMiss" className="block mt-1 text-right" />}
-        </div>
+        </div>}
       </div>
 
       {/* Period cards */}

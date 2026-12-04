@@ -62,7 +62,9 @@ function buildStudentStats(records, lwsIdToName) {
 
 // ── page ─────────────────────────────────────────────────────
 
-export default function AttendancePage() {
+// canFileLogs — a teacher holding the "Lecture log & homework" permission
+// (Settings → Teachers). Opens those two tabs without their send buttons.
+export default function AttendancePage({ canFileLogs = false }) {
   const studentProfiles  = useStore(s => s.studentProfiles)
   const importAttendance = useStore(s => s.importAttendance)
   const setActiveStudent = useStore(s => s.setActiveStudent)
@@ -76,6 +78,8 @@ export default function AttendancePage() {
   const getHomeworkForDate      = useStore(s => s.getHomeworkForDate)
   const holidays                = useHolidays()
   const mode = useMode()
+  const isAdmin = mode === 'admin'
+  const showLogs = isAdmin || (mode === 'teacher' && canFileLogs)
 
   const [consecutiveDays, setConsecutiveDays] = useState(3)
   const [records,         setRecords]         = useState([])
@@ -394,7 +398,7 @@ export default function AttendancePage() {
         >
           Class metrics
         </button>
-        {mode === 'admin' && (
+        {showLogs && (
           <button
             type="button"
             role="tab"
@@ -406,7 +410,7 @@ export default function AttendancePage() {
             Lecture log
           </button>
         )}
-        {mode === 'admin' && (
+        {showLogs && (
           <button
             type="button"
             role="tab"
@@ -444,14 +448,15 @@ export default function AttendancePage() {
         )}
       </div>
 
-      {mode === 'admin' && visitedTabs.has('lecture-log') && (
+      {/* A teacher gets no onSend, which hides the send buttons: sends stay admin. */}
+      {showLogs && visitedTabs.has('lecture-log') && (
         <div role="tabpanel" data-testid="tabpanel-lecture-log" hidden={activeTab !== 'lecture-log'}>
-          <LectureLogTab onSend={handleSendLectureMiss} />
+          <LectureLogTab onSend={isAdmin ? handleSendLectureMiss : undefined} />
         </div>
       )}
-      {mode === 'admin' && visitedTabs.has('homework-log') && (
+      {showLogs && visitedTabs.has('homework-log') && (
         <div role="tabpanel" data-testid="tabpanel-homework-log" hidden={activeTab !== 'homework-log'}>
-          <HomeworkLogTab onSend={handleSendHomework} />
+          <HomeworkLogTab onSend={isAdmin ? handleSendHomework : undefined} />
         </div>
       )}
       {mode === 'admin' && visitedTabs.has('hostel') && (

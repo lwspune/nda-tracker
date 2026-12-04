@@ -190,10 +190,11 @@ export default function HomeworkLogTab({ initialDate, initialBatch, onSend }) {
             {availableBatches.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
         </label>
-        <div className="ml-auto">
+        {/* No onSend = capture only (a teacher): no send button at all. */}
+        {onSend && <div className="ml-auto">
           <button
             type="button"
-            onClick={() => onSend?.(itemsByLwsId, date, batchName)}
+            onClick={() => onSend(itemsByLwsId, date, batchName)}
             disabled={sendDisabled}
             title={flowOff ? flowOffMessage('homework') : undefined}
             className={`btn ${history && pendingStudentCount === 0 ? '' : 'btn-primary'} text-[13px] min-h-[44px] px-4 disabled:opacity-40 disabled:cursor-not-allowed`}
@@ -211,7 +212,7 @@ export default function HomeworkLogTab({ initialDate, initialBatch, onSend }) {
             {!history && recipientCount > 0 && <span className="ml-2 opacity-80">({recipientCount})</span>}
           </button>
           {flowOff && <FlowOffNote flow="homework" className="block mt-1 text-right" />}
-        </div>
+        </div>}
       </div>
 
       {!batchName ? (

@@ -35,6 +35,14 @@ const mockStore = {
   timetableTeachers: [],
   submitLecture: vi.fn().mockResolvedValue(true),
   getSubmissionsForDate: vi.fn().mockResolvedValue([]),
+  // HomeworkLogTab deps (rendered only when that tab is active)
+  homeworkSendHistory: {},
+  setHomeworkSendHistory: vi.fn(),
+  markHomeworkNotified: vi.fn(),
+  getHomeworkForDate: vi.fn().mockResolvedValue([]),
+  getOpenHomeworkForBatch: vi.fn().mockResolvedValue([]),
+  resolveHomeworkItem: vi.fn().mockResolvedValue(true),
+  setHomeworkDefaultersForItem: vi.fn().mockResolvedValue(true),
   // Holidays — read by class metrics; the Holidays tab adds/deletes
   holidays: [],
   holidaysLoaded: true,
@@ -51,8 +59,9 @@ vi.mock('../../../store/useStore', () => ({
   default: (selector) => selector(mockStore),
 }))
 
+const mockMode = { value: 'admin' }
 vi.mock('../../../context/ModeContext', () => ({
-  useMode: () => 'admin',
+  useMode: () => mockMode.value,
 }))
 
 import { supabase } from '../../../lib/supabase'
@@ -89,6 +98,7 @@ const RECORDS = [
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockMode.value = 'admin'
   mockStore.studentProfiles = { 'Arjun Sharma': PROFILE_ARJUN }
 })
 
@@ -213,5 +223,52 @@ describe('AttendancePage — class metrics skip days off', () => {
     mockAttendanceRecords([{ lws_id: 'LWS-001', date: '2026-05-02', status: 'P' }])
     render(<AttendancePage />)
     expect(await screen.findByText(/excl\. Sundays & holidays/)).toBeInTheDocument()
+  })
+})
+
+// Settings → Teachers → "Lecture log & homework" (attendanceLogsAccess). The
+// teacher portal passes it in as canFileLogs. Capture only: every send endpoint
+// 403s a teacher, so the parent-message buttons are not shown at all.
+describe('AttendancePage — teacher with the lecture log & homework permission', () => {
+  beforeEach(() => {
+    mockStore.studentProfiles = {}
+    mockAttendanceRecords([])
+    mockMode.value = 'teacher'
+  })
+
+  it('shows a teacher without the permission neither log tab', () => {
+    render(<AttendancePage />)
+    expect(screen.queryByRole('tab', { name: 'Lecture log' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Homework / Notes' })).not.toBeInTheDocument()
+  })
+
+  it('shows both log tabs with the permission, and still no admin-only tab or import', () => {
+    render(<AttendancePage canFileLogs />)
+    expect(screen.getByRole('tab', { name: 'Lecture log' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Homework / Notes' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /hostel/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Holidays' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /import xls/i })).not.toBeInTheDocument()
+  })
+
+  it('opens the lecture log without its send button', () => {
+    render(<AttendancePage canFileLogs />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Lecture log' }))
+    expect(document.querySelector('[data-testid="tabpanel-lecture-log"]')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /send lecture-miss/i })).not.toBeInTheDocument()
+  })
+
+  it('opens homework / notes without its send button', () => {
+    render(<AttendancePage canFileLogs />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework / Notes' }))
+    expect(document.querySelector('[data-testid="tabpanel-homework-log"]')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /send homework/i })).not.toBeInTheDocument()
+  })
+
+  it('still shows an admin the send buttons', () => {
+    mockMode.value = 'admin'
+    render(<AttendancePage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Lecture log' }))
+    expect(screen.getByRole('button', { name: /send lecture-miss/i })).toBeInTheDocument()
   })
 })
