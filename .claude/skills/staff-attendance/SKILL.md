@@ -24,7 +24,8 @@ Rules:
 
 ## 1. Range
 
-From the day after the last pull to today. Find the last pull:
+From the last pull's end date (read that day again: a pull taken during the
+day caught it part-way, before the evening swipes) to today. Find it:
 
 ```sql
 select branch, max(to_date) from teacher_attendance_pulls group by branch;
@@ -39,43 +40,64 @@ saved is harmless (each range is replaced, not added to).
    box shows LWS and APJSCH; the ticked one is current. Click the other tile to
    switch. **Switch back to LWS at the end of the pull.**
 2. HRM → **Employee List** (`/cloud/ezeon/employeeSearch`). Read the list with
-   `javascript_tool`: Emp Code, Name, Role for every row (set the page size so
-   all rows show). Keep only **Role = Faculty**.
-3. For each Faculty member:
-   1. Click their name → *Employee Full View*. Read **Login Id** (the email) and
-      the Emp Code.
-   2. Click **Punch Detail**. Set **Date From** / **Date To** (DD/MM/YYYY) to the
-      range and press the search button.
-   3. Run the extraction snippet below and add its result, plus `branch`,
-      `email` and `role`, to the pull file's `employees` list.
+   `javascript_tool`. The data rows carry extra leading cells, so find the code
+   cell, not a fixed column; the page shows 25 rows (`select[name=pagingRow]`),
+   so check the count is under that:
 
-### Extraction snippet (Punch Detail page)
+   ```js
+   (() => { const out = []; document.querySelectorAll('tr').forEach(r => {
+     const c = [...r.cells].map(x => x.innerText.replace(/\s+/g, ' ').trim())
+     const i = c.findIndex(v => /^EMP\d+$/.test(v))
+     if (i >= 0) out.push(c[i] + '|' + c[i + 1] + '|' + c[c.length - 2]) })
+     return { n: out.length, faculty: out.filter(x => x.endsWith('|Faculty')) } })()
+   ```
+
+   Keep only **Role = Faculty**. One person can be on both branches' lists
+   (same name and code); pull each branch's page.
+3. For each Faculty member (one `browser_batch` per person, 2–3 s waits between
+   steps):
+   1. Click their name link (JS: the `<a>` whose text is the name) → *Employee
+      Full View*. Read **Login Id** (the cell under the "Login Id" header) and
+      the Emp Code (title "Employee Full View - … (EMP34)").
+   2. Click the **Punches** link on that page (not "Punch Monitor").
+   3. On *Punch Monitor Detail*: set `[name=dateFrom]` / `[name=dateTo]`
+      (DD/MM/YYYY) by JS and click `button.search-btn`. **Not** the first
+      magnifier on the page: that is the header's site search.
+   4. Run the extraction snippet below. Check `hdrOk`, `from`/`to`, and that `n`
+      equals EIS's own "Present N". "Record not available" (`notAvail`, `n` 0)
+      is a real zero: no swipes in the range, saved as such.
+
+### Extraction snippet (Punch Monitor Detail page)
+
+Returns the days as one compact string, `Date|Att Status|All Marks;…`. A full
+row dump of 18+ days is cut off in the tool output.
 
 ```js
 (() => {
   const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim()
-  const iso = v => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(clean(v)); return m ? `${m[3]}-${m[2]}-${m[1]}` : '' }
   const hasMarks = el => [...el.rows].some(r => [...r.cells].some(c => clean(c.innerText) === 'All Marks'))
   // The innermost table holding the "All Marks" header (the page nests tables).
   const t = [...document.querySelectorAll('table')].filter(hasMarks)
     .find(tb => ![...tb.querySelectorAll('table')].some(hasMarks))
-  if (!t) return { error: 'No Punch Detail table on this page' }
-  const rows = [...t.rows].map(r => [...r.cells].map(c => clean(c.innerText)))
-  const h = rows.findIndex(r => r.includes('All Marks'))
   const text = clean(document.body.innerText)
+  const notAvail = /Record not available/.test(text)
+  if (!t) return { error: 'no table', notAvail }
+  const rows = [...t.rows].map(r => [...r.cells].map(c => clean(c.innerText)))
+  const h = rows.findIndex(r => r.includes('All Marks')), H = rows[h]
+  const di = H.indexOf('Date'), si = H.indexOf('Att Status'), mi = H.indexOf('All Marks')
+  // Each day has an IN/OUT bubble row under it: narrower, not a day.
+  const data = rows.slice(h + 1).filter(x => x.length >= H.length)
   return {
-    empCode: /Emp Code (\S+)/.exec(text)?.[1] ?? '',
-    name: /Emp Code \S+ Name (.+?) Print/.exec(text)?.[1] ?? '',
-    from: iso(document.querySelector('[name=dateFrom]')?.value),
-    to: iso(document.querySelector('[name=dateTo]')?.value),
-    headers: rows[h],
-    rows: rows.slice(h + 1),
+    empCode: /Emp Code (\S+)/.exec(text)?.[1], name: /Emp Code \S+ Name (.+?) Print/.exec(text)?.[1],
+    from: document.querySelector('[name=dateFrom]').value, to: document.querySelector('[name=dateTo]').value,
+    hdrOk: H.join(',') === 'Sr.,Date,In Time,Out Time,Total Time,Att Status,All Marks,Emp Shift',
+    summary: /Present \d+.*?Without schedule \d+/.exec(text)?.[0], notAvail, n: data.length,
+    compact: data.map(r => [r[di], r[si], r[mi]].join('|')).join(';'),
   }
 })()
 ```
 
-Check each result before moving on: `from`/`to` are the range you set, and the
-row count looks like the page. If `error`, stop and look.
+If `hdrOk` is false, EIS changed the page: stop and look.
 
 ### Pull file
 
@@ -85,9 +107,13 @@ row count looks like the page. If `error`, stop and look.
 { "employees": [
   { "branch": "LWS Pune", "empCode": "EMP34", "name": "Mr. Vishal Bangar",
     "email": "<login id>", "role": "Faculty", "from": "2026-11-01", "to": "2026-12-08",
-    "headers": ["Sr.", "Date", "…", "All Marks", "Emp Shift"], "rows": [["1", "30/11/2026", "…"]] }
+    "headers": ["Date", "Att Status", "All Marks"],
+    "rows": [["30/11/2026", "P", "10:37 AM,05:25 PM"]] }
 ] }
 ```
+
+`rows` is the compact string split on `;` then `|`; an empty string is `[]`.
+The parser reads columns by header name, so these three are enough.
 
 `branch` is what the tracker calls the branch: **"LWS Pune"** for LWS and
 **"APJ"** for APJSCH (check `select distinct branch from students` if unsure).
