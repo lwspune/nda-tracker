@@ -86,10 +86,10 @@ export default function AttendanceSection({ teacher, today, canApply, canDecide 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <h2 id={headingId} className="text-[16px] font-bold text-ink">Daily attendance</h2>
         <div className="flex items-center gap-2">
-          <button type="button" className="btn btn-secondary min-h-[44px] min-w-[44px]" aria-label="Previous month"
+          <button type="button" className="btn btn-secondary min-h-[44px] min-w-[44px] justify-center disabled:opacity-40 disabled:cursor-not-allowed" aria-label="Previous month"
                   onClick={() => setMonth(m => shiftMonth(m, -1))}>‹</button>
           <span className="text-[13px] font-semibold text-ink-2 min-w-[120px] text-center">{monthLabel(month)}</span>
-          <button type="button" className="btn btn-secondary min-h-[44px] min-w-[44px]" aria-label="Next month"
+          <button type="button" className="btn btn-secondary min-h-[44px] min-w-[44px] justify-center disabled:opacity-40 disabled:cursor-not-allowed" aria-label="Next month"
                   disabled={month >= thisMonth} onClick={() => setMonth(m => shiftMonth(m, 1))}>›</button>
           {canApply && (
             <button type="button" className="btn btn-primary min-h-[44px] text-[13px]" onClick={() => setApplyOpen(true)}>
@@ -134,14 +134,14 @@ export default function AttendanceSection({ teacher, today, canApply, canDecide 
                         {LEAVE_WORD[l.status]}
                       </span>
                       {canApply && l.status === 'pending' && (
-                        <button type="button" className="btn btn-secondary text-[12px] min-h-[44px]" disabled={busy === l.id}
+                        <button type="button" className="btn btn-secondary text-[12px] min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed" disabled={busy === l.id}
                                 onClick={() => act(l.id, () => cancelLeave(l.id))}>Withdraw</button>
                       )}
                       {canDecide && l.status === 'pending' && (
                         <>
-                          <button type="button" className="btn btn-primary text-[12px] min-h-[44px]" disabled={busy === l.id}
+                          <button type="button" className="btn btn-primary text-[12px] min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed" disabled={busy === l.id}
                                   onClick={() => act(l.id, () => decideLeave(l.id, true))}>Approve</button>
-                          <button type="button" className="btn btn-secondary text-[12px] min-h-[44px]" disabled={busy === l.id}
+                          <button type="button" className="btn btn-secondary text-[12px] min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed" disabled={busy === l.id}
                                   onClick={() => act(l.id, () => decideLeave(l.id, false))}>Reject</button>
                         </>
                       )}

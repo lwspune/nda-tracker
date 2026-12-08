@@ -32,7 +32,7 @@ export default function ApplyLeaveModal({ today, onClose, onApplied }) {
       footer={(
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-secondary min-h-[44px]" onClick={onClose}>Cancel</button>
-          <button type="submit" form="apply-leave" className="btn btn-primary min-h-[44px]" disabled={sending}>
+          <button type="submit" form="apply-leave" className="btn btn-primary min-h-[44px] disabled:opacity-40 disabled:cursor-not-allowed" disabled={sending}>
             {sending ? 'Sending…' : 'Send request'}
           </button>
         </div>
