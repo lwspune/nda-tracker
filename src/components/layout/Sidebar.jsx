@@ -41,6 +41,12 @@ const NAV = [
   { id: 'monthlyReports', icon: '📨', label: 'Monthly Reports', adminOnly: true, permission: 'reports' },
   { id: 'settings',       icon: '⚙', label: 'Settings', adminOnly: true },
   { id: 'teacherFeedback', icon: '🗣', label: 'Feedback', superadminOnly: true },
+  // Every teacher's attendance (from EIS), leave and lectures. Superadmin only:
+  // the tables are private by RLS, so a plain admin would see an empty page.
+  { id: 'teachers', icon: '🧑‍🏫', label: 'Teachers', superadminOnly: true },
+  // The same page for a teacher, showing only themselves: their attendance,
+  // their leave requests (they apply here) and their own periods.
+  { id: 'myPage', icon: '🧑‍🏫', label: 'My Page', teacherOnly: true },
 ]
 
 // Four links + More is what fits a 390px phone. Every page in one row (14 of

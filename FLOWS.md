@@ -176,6 +176,28 @@ A new privilege tier (**superadmin**) above admin gates a Teacher Feedback page 
 
 **Data loaded** (seeded via the superadmin REST path, not the in-app importer): four cycles — `01/02/03 LWS Pune` (Feb/Apr/May) + `03 APJ` (Apr), ~499 rows. Block→teacher mapping differs per form and is supplied by the user (the sheet doesn't carry teacher names; only the form's section titles do). `teacher_name` is shared across branches where applicable (e.g. Akash Rathod Sir appears in LWS + APJ), so the default "all cycles" card blends branches — filter by teacher + cycle to isolate. Bulk-seed recipe (no service key): memory [[reference_supabase_seed_without_service_key]].
 
+### Teachers page — EIS in/out times, leave, daily lectures (2026-12-08)
+
+One page, two doors. **Superadmin:** sidebar **Teachers** → every teacher record as a card (a "N leave request(s)" badge when any are pending) → one teacher. **Teacher:** sidebar **My Page** → the same view of themselves only (`findTeacherByEmail` on the session email; an email that matches no record gets a "not linked" state, never someone else's page). A plain admin with no role claim gets neither the menu item nor the data. Code: `src/pages/Teachers/`, `src/store/slices/teacherAttendanceSlice.js`, `src/lib/teachers/`.
+
+**Daily attendance (in / out).** A month at a time, newest day first, up to today (`buildTeacherMonth`). Each day is one of: in + out · in only ("not punched out") · on leave · Sunday · holiday · **No punch** · **Not pulled yet**. A holiday counts only when every branch the teacher teaches in is off that day (`teacherHoliday`, via the same `dayOffReason` the student metrics use). A teacher who swipes at both branches shows both. The header says when EIS was last read.
+
+**Where the times come from — the pull.** EIS has no all-staff export; each person's swipes sit on their own *Punch Monitor Detail* page. So the pull is a Claude Code session driving the owner's Chrome (skill `staff-attendance`): per branch (LWS → "LWS Pune", APJSCH → "APJ"), HRM → Employee List, **Role = Faculty** only, each person's Full View (Login Id = email) → Punches → date range → read *All Marks*. Read-only in EIS throughout. Everything read goes into one scratchpad JSON, then:
+
+```
+npm run staff:save -- <pull.json>            # dry run: who matched and how, problems, not-Faculty count
+npm run staff:save -- <pull.json> --apply    # after the owner OKs it
+npm run staff:save -- <pull.json> --link="LWS Pune:EMP21=<teacher id>" --apply   # name a teacher by hand
+```
+
+`planPull` matches each employee by saved link, then email, then name; anything unsure is listed and not saved. `--apply` calls `teacher_attendance_replace` per teacher+branch (replace the range, record the pull) and stores new links so the next pull matches by itself. The range runs from the last pull's `to_date` (read again) to today. First real pull: 1 Nov – 8 Dec 2026, 6 records saved, 1 EIS Faculty member with no teacher record left out.
+
+**Leave.** The teacher presses **Apply for leave** → first day, last day, reason → `teacher_leave_apply` (full days, up to 31, back to 7 days ago in IST, no overlap with their own pending/approved leave). It shows as *Pending*; they can **Withdraw** it until it is decided. The superadmin sees it on the teacher's page and in the list badge, and presses **Approve** or **Reject** (`teacher_leave_decide`). Approved and pending leave mark their days *On leave* on the attendance table. No WhatsApp or email is sent either way, and nothing goes to EIS.
+
+**Daily lectures.** Pick a day → that teacher's timetabled periods plus any extra classes they filed, each marked **Filed · N absent** or **Not filed** — the same `getTeacherLecturesForDate` + `withFilingStatus` pairing as `/school-attendance`, read from `lecture_submissions`. Past days are drawn from the **current** timetable (see `SUGGESTIONS.md` 2026-12-08).
+
+**Boundaries.** Read-only for the teacher apart from their own leave. RLS is the boundary (see `DATABASE_SCHEMA.md` §12 and `GUARDRAILS.md` → Teachers page); the page and menu gates are presentation.
+
 ### Daily Quiz (2026-06-05)
 In-app daily MCQ quizzes — a **tracked replacement for the Google Forms** a teacher used. The win over Forms: students log in by mobile (→ `lws_id`), so every attempt attributes cleanly with **zero name-matching** (no dedup mess), and questions carry chapter/difficulty tags so results feed analytics.
 

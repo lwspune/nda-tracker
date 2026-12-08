@@ -29,6 +29,9 @@ vi.mock('../pages/Exams', () => ({
   default: ({ canUploadResults }) => <div data-testid="exams" data-can-upload={String(!!canUploadResults)} />,
 }))
 vi.mock('../components/upload/UploadModal', () => ({ default: () => <div data-testid="upload-modal" /> }))
+vi.mock('../pages/Teachers', () => ({
+  default: ({ email }) => <div data-testid="teachers-page" data-email={email ?? ''} />,
+}))
 
 import { TeacherPortal } from '../App'
 
@@ -96,5 +99,23 @@ describe('TeacherPortal — Upload exam results permission', () => {
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('exams')).toHaveAttribute('data-can-upload', 'false')
     expect(screen.queryByTestId('upload-modal')).not.toBeInTheDocument()
+  })
+})
+
+describe('TeacherPortal — My Page', () => {
+  it("opens the teacher's own page with their sign-in email", async () => {
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    state.activePage = 'myPage'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('teachers-page')).toHaveAttribute('data-email', 'asha@lwspune.com')
+  })
+
+  // Superadmin's list of every teacher is not in a teacher's map at all.
+  it('never mounts the all-teachers page for a teacher', async () => {
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    state.activePage = 'teachers'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
+    expect(screen.queryByTestId('teachers-page')).not.toBeInTheDocument()
   })
 })

@@ -24,8 +24,9 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | Calendar sync | `teacher_calendar_blocks` (service-role-RLS) | 165 |
 | Mentorship | `mentor_assignments`, `mentor_nudges` | 86 + 0 |
 | **Fees (superadmin-only)** | `student_fee_plans`, `fee_installments`, `fee_payments` | 0 + 0 + 0 (new 2026-09-10) |
+| **Teachers page (superadmin + own row)** | `teacher_attendance`, `teacher_attendance_pulls`, `teacher_eis_links`, `teacher_leaves` | 45 + 6 + 6 + 0 (new 2026-12-08) |
 
-35 tables (live count, 2026-10-23). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27). `teacher_calendar_blocks` has no public policy (service-role only).
+39 tables (live count, 2026-12-08). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27), plus the **Teachers page** tables (superadmin reads all, a teacher reads only their own rows; no browser writes — 2026-12-08, §12). `teacher_calendar_blocks` has no public policy (service-role only).
 
 ---
 
@@ -526,7 +527,7 @@ Migrations: `20261012193141_homework_handwriting_check_1_columns`, `…193148_�
 | `created_at` | timestamptz | `now()` | |
 | `created_by` | text | nullable | |
 
-Indexes: `(cycle)`, `(teacher_name)`. **RLS ✓ superadmin only** (`superadmin_all`): `(auth.jwt() -> 'user_metadata' ->> 'role') = 'superadmin'` — the project's only role-restricted policy; a normal admin cannot read it. Written by `teacherFeedbackSlice.importTeacherFeedback`; wide Google-Form export reshaped long by `src/lib/teacherFeedback.js`.
+Indexes: `(cycle)`, `(teacher_name)`. **RLS ✓ superadmin only** (`superadmin_all`): `(auth.jwt() -> 'app_metadata' ->> 'role') = 'superadmin'` (it read the self-editable `user_metadata` until 2026-09-10); a normal admin cannot read it. Written by `teacherFeedbackSlice.importTeacherFeedback`; wide Google-Form export reshaped long by `src/lib/teacherFeedback.js`.
 
 ---
 
@@ -631,6 +632,68 @@ Attached to the **student, not the plan**: the receipts export names the payer b
 
 ---
 
+## 12. Teachers page — attendance from EIS + leave (2026-12-08)
+
+In and out times pulled from EIS (eisdigital.com) and leave applied for in the app. Migrations `20261208151717` / `…151729` / `…151800` (`teacher_attendance_1..3`); behaviour check `supabase/tests/teacher_attendance.sql` (one rolled-back DO block, 12 cases, ends `TEACHER_ATTENDANCE_CHECKS_PASSED`).
+
+Three rules shape these tables:
+
+1. **A teacher is a `faculty_state.timetableTeachers[]` record, not a table row**, so `teacher_id` is text with no FK (same as `teacher_calendar_blocks`). `current_teacher_id()` (`SECURITY DEFINER`, stable) turns the caller's JWT into one: `role='teacher'` **and** exactly one record whose email matches → that id; anything else → NULL. Two records sharing an email therefore see nothing, never each other's.
+2. **No browser writes, at all.** `anon`/`authenticated` have every privilege revoked; `authenticated` gets back `SELECT` on three tables only (not `teacher_eis_links`). Leave changes go through the three functions below; the pull goes through `teacher_attendance_replace`, which only `service_role` may execute.
+3. **"No row" is two different things, so the pull records what it looked at.** EIS shows no row for a day with no swipe. Without `teacher_attendance_pulls` the page could not tell *"no punch"* from *"not pulled yet"* (the same reason `lecture_submissions` exists — an exception log needs a filing record).
+
+### `teacher_attendance` — one row per (teacher, day, branch) with at least one swipe
+
+| Column | Type | Default | Notes |
+|---|---|---|---|
+| `teacher_id` | text NOT NULL | — | `timetableTeachers[].id` |
+| `date` | date NOT NULL | — | |
+| `branch` | text NOT NULL | — | `'LWS Pune'` / `'APJ'` (the tracker's names, not EIS's `LWS`/`APJSCH`). Part of the key: one person can swipe at both |
+| `punches` | time[] NOT NULL | — | Every swipe that day, sorted, deduped; ≥ 1 |
+| `in_time` | time NOT NULL | — | CHECK `= punches[1]` |
+| `out_time` | time | nullable | CHECK NULL **iff** one swipe; else `= punches[last]`. One swipe is an in with no out, even a lone evening swipe EIS labels IN |
+| `eis_status` | text | nullable | EIS's Att Status (`P`), kept for reference |
+| `emp_code` | text | nullable | EIS Emp Code the row came from |
+| `pulled_at` | timestamptz | `now()` | |
+
+PK `(teacher_id, date, branch)`; index `(date)`. EIS's own In Time / Out Time columns say `N/A` and are not used — the swipes come from its *All Marks* column.
+
+### `teacher_attendance_pulls` — which dates each pull looked at
+
+`id` uuid PK · `teacher_id` · `branch` · `from_date` / `to_date` (CHECK forwards) · `pulled_at` · `pulled_by` (`'eis-pull'`). Index `(teacher_id, to_date)`. A date inside any pull range for that teacher with no `teacher_attendance` row reads **No punch**; a date outside every range reads **Not pulled yet**. The next pull starts at `max(to_date)` per branch (that day is read again — a pull taken during the day caught it part-way).
+
+### `teacher_eis_links` — EIS employee → teacher record
+
+PK `(branch, emp_code)` · `teacher_id` · `eis_name` · `linked_at`. Written by the save script the first time an employee matches (by email, then name) or when the owner names the teacher by hand (`--link=`); afterwards the link wins. **No browser access at all** (no `SELECT` grant): it maps staff identities and only the save script needs it.
+
+### `teacher_leaves` — leave applied for in the app
+
+| Column | Type | Default | Notes |
+|---|---|---|---|
+| `id` | uuid PK | `gen_random_uuid()` | |
+| `teacher_id` | text NOT NULL | — | Always the caller's own (`current_teacher_id()`), never a parameter |
+| `from_date` / `to_date` | date NOT NULL | — | Full days. CHECK forwards and `to − from < 31` |
+| `reason` | text NOT NULL | — | CHECK 3–300 characters after trim |
+| `status` | text NOT NULL | `'pending'` | `pending` · `approved` · `rejected` · `cancelled` |
+| `applied_by` / `applied_at` | text / timestamptz | — / `now()` | JWT email |
+| `decided_by` / `decided_at` | text / timestamptz | nullable | CHECK set **iff** `approved`/`rejected` |
+| `decision_note` | text | nullable | |
+
+Indexes `(teacher_id, from_date)`, partial `(status) WHERE status='pending'`.
+
+### Functions
+
+| Function | Who | What |
+|---|---|---|
+| `teacher_leave_apply(p_from, p_to, p_reason)` | `role='teacher'` linked to one record (else 42501) | Rules (22023): forwards, ≤ 31 days, reason 3–300, `p_from` no earlier than 7 days before **IST** today. Advisory lock per teacher, then refuses overlap with their own pending/approved leave (23P01). Returns the id |
+| `teacher_leave_cancel(p_id)` | the leave's own teacher | Pending only → `cancelled` |
+| `teacher_leave_decide(p_id, p_approve, p_note)` | `app_metadata.role='superadmin'` only | Pending only → `approved`/`rejected`, stamps `decided_by/at` |
+| `teacher_attendance_replace(p_teacher_id, p_branch, p_from, p_to, p_days, p_emp_code, p_pulled_by)` | `service_role` only | One transaction: checks the teacher id exists in `timetableTeachers`, deletes that teacher+branch+range, inserts each day (refuses one outside the range or with no swipes), records the pull. A day EIS no longer shows disappears on a re-pull. Called by `npm run staff:save` |
+
+All four are `SECURITY DEFINER` with `search_path = ''`.
+
+---
+
 ## FK graph
 
 ```
@@ -661,6 +724,7 @@ Attached to the **student, not the plan**: the receipts export names the payer b
   teacher_feedback (499) ← no FKs (teacher_name is text, not a join)
   teacher_calendar_blocks ← no FKs (teacher_id is text; lives in faculty_state JSONB)
   mentor_nudges (event log) ← no FKs (flat append-only; teacher_id/lws_id are text)
+  teacher_attendance, teacher_attendance_pulls, teacher_eis_links, teacher_leaves ← no FKs (teacher_id lives in faculty_state JSONB)
 ```
 
 ---
@@ -683,6 +747,8 @@ Attached to the **student, not the plan**: the receipts export names the payer b
 | **`attendance_report_sends`** | ✓ | Read/insert/delete — authenticated **except** `app_metadata.role = 'teacher'`; no update policy. Office only: the report is parent-facing. |
 | **`teacher_feedback`** | ✓ | **Superadmin only** — `(auth.jwt() -> 'app_metadata' ->> 'role') = 'superadmin'` (migrated from the self-editable `user_metadata` on 2026-09-10). |
 | **`student_fee_plans`, `fee_installments`, `fee_payments`** | ✓ | **Superadmin only** — same `app_metadata` predicate, one `fees_superadmin_all` policy each. The plain admin login is excluded by design. See §11. |
+| **`teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves`** | ✓ | **Read only, superadmin or own** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin' OR teacher_id = current_teacher_id())`. No write policy and no write grant: leave goes through `teacher_leave_*`, the pull through the service-role-only `teacher_attendance_replace`. A plain admin (no role claim) reads nothing. See §12. |
+| **`teacher_eis_links`** | ✓ | **No grant to anon/authenticated** — the save script (service role) only. |
 | **`teacher_calendar_blocks`** | ✓ | **No public policy** — anon/authenticated denied; only the service-role client (`api/sync-calendar.js`) reaches it. |
 | `mentor_assignments`, `mentor_nudges` | ✓ | Authenticated only (`faculty_rw`). The cron send path reads/writes via the service-role client (no user session). |
 | `student_logins` | ✓ | **Authenticated read only** (`authenticated can read`). Deliberately **no insert policy** — the sole writer is `api/student-login.js` via the service role, which bypasses RLS. Fixed 2026-08-11. |
