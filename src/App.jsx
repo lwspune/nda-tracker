@@ -21,6 +21,7 @@ import MonthlyReportsPage from './pages/MonthlyReports'
 import ErrorSetsPage from './pages/ErrorSets'
 import ItemStatsPage    from './pages/ItemStats'
 import TeacherFeedbackPage from './pages/TeacherFeedback'
+import TeachersPage from './pages/Teachers'
 import LoginPage, { clearStudentSession } from './components/auth/LoginPage'
 import StudentView from './pages/Students/StudentView'
 import FocusedExamResult from './pages/Students/FocusedExamResult'
@@ -177,6 +178,7 @@ export default function App() {
     monthlyReports:  <MonthlyReportsPage />,
     settings:        <SettingsPage />,
     teacherFeedback: <TeacherFeedbackPage />,
+    teachers:        <TeachersPage />,
   }
 
   return (
@@ -287,6 +289,7 @@ function OnlineAdminPortal({ session, onLogout }) {
     monthlyReports:  <MonthlyReportsPage />,
     settings:        <SettingsPage />,
     teacherFeedback: <TeacherFeedbackPage />,
+    teachers:        <TeachersPage />,
   }
 
   return (
@@ -366,6 +369,9 @@ export function TeacherPortal({ session, onLogout }) {
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
     homework:   <HomeworkPage email={session?.user?.email} />,
+    // Their own attendance, leave and periods. Only themselves: the page resolves
+    // the sign-in email, and RLS returns no other teacher's rows.
+    myPage:     <TeachersPage email={session?.user?.email} />,
     students:   <StudentsPage />,
     attendance: <AttendancePage canFileLogs={attendanceLogsAccess} />,
     toppers:    <ToppersPage />,

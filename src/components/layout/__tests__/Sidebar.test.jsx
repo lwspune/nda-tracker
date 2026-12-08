@@ -116,3 +116,38 @@ describe('Sidebar — Monthly Reports', () => {
     expect(screen.queryAllByRole('button', { name: /Settings/ })).toHaveLength(0)
   })
 })
+
+// Teachers is superadmin's list of every teacher; My Page is a teacher's own
+// copy of the same page. A plain admin gets neither (owner, 2026-12-08).
+describe('Sidebar — Teachers / My Page', () => {
+  beforeEach(() => {
+    state.activePage = 'dashboard'
+    state.isSuperadmin = false
+  })
+
+  const links = name => screen.queryAllByRole('button', { name })
+
+  it('shows Teachers to superadmin', () => {
+    state.isSuperadmin = true
+    renderAs('admin')
+    expect(links(/^🧑‍🏫\s*Teachers$/).length).toBeGreaterThan(0)
+    expect(links(/My Page/)).toHaveLength(0)
+  })
+
+  it('hides Teachers from a plain admin', () => {
+    renderAs('admin')
+    expect(links(/^🧑‍🏫\s*Teachers$/)).toHaveLength(0)
+  })
+
+  it('shows a teacher My Page, never Teachers', () => {
+    renderAs('teacher')
+    expect(links(/My Page/).length).toBeGreaterThan(0)
+    expect(links(/^🧑‍🏫\s*Teachers$/)).toHaveLength(0)
+  })
+
+  it('opens the page', () => {
+    renderAs('teacher')
+    fireEvent.click(links(/My Page/)[0])
+    expect(state.setActivePage).toHaveBeenCalledWith('myPage')
+  })
+})
