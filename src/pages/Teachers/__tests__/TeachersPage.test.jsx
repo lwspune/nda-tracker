@@ -140,6 +140,16 @@ describe('daily attendance', () => {
     expect(screen.getByText(/Last pulled from EIS/)).toBeInTheDocument()
   })
 
+  it('shows the hours between in and out, and the month total', async () => {
+    renderAs('teacher', { email: 'vishal@lws.in' })
+    const row = async date => within(await screen.findByTestId(`day-${date}`))
+
+    expect(await screen.findByRole('columnheader', { name: 'Hours' })).toBeInTheDocument()
+    expect((await row('2026-11-30')).getByText('6h 48m')).toBeInTheDocument()
+    expect((await row('2026-11-25')).getByLabelText('No hours: not punched out')).toBeInTheDocument()
+    expect(screen.getByText(/6h 48m worked/)).toBeInTheDocument()
+  })
+
   it('moves between months', async () => {
     renderAs('teacher', { email: 'vishal@lws.in' })
     fireEvent.click(await screen.findByRole('button', { name: /Previous month/ }))

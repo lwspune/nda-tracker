@@ -113,15 +113,49 @@ export function buildTeacherMonth({ month, today, attendance = [], leaves = [], 
     })
 }
 
-/** Counts for the month header. Present includes in-only days. */
+const CLOCK = /^(\d{1,2}):(\d{2})/
+const minutesOf = t => {
+  const m = CLOCK.exec(String(t ?? ''))
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+/**
+ * Minutes from the first swipe to the last ("HH:MM" or "HH:MM:SS"). Null with
+ * no out (one swipe), or when the times can't be read or run backwards — never
+ * a guessed 0, which would read as a day worked for no time.
+ */
+export function workedMinutes(inTime, outTime) {
+  const a = minutesOf(inTime)
+  const b = minutesOf(outTime)
+  if (a === null || b === null || b < a) return null
+  return b - a
+}
+
+/** 433 → "7h 13m", 480 → "8h", 45 → "45m". */
+export function fmtDuration(minutes) {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (!h) return `${m}m`
+  return m ? `${h}h ${m}m` : `${h}h`
+}
+
+/**
+ * Counts for the month header. Present includes in-only days. workedMinutes
+ * adds every branch's in→out, leaving out swipes with no out.
+ */
 export function summarizeMonth(rows) {
   const n = s => rows.filter(r => r.status === s).length
+  let worked = 0
+  for (const r of rows) {
+    for (const p of r.punches ?? []) worked += workedMinutes(p.inTime, p.outTime) ?? 0
+  }
   return {
     present: n('in-out') + n('in-only'),
     inOnly: n('in-only'),
     noPunch: n('no-punch'),
     leave: n('leave'),
     notPulled: n('not-pulled'),
+    workedMinutes: worked,
   }
 }
 

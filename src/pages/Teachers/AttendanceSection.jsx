@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import useStore from '../../store/useStore'
 import { Alert, Spinner } from '../../components/ui'
 import { fmtClock, fmtDate, fmtDateShort, fmtTimestamp } from '../../lib/dates'
-import { buildTeacherMonth, shiftMonth, summarizeMonth, teacherBranchBatches } from '../../lib/teachers/teacherMonth'
+import { buildTeacherMonth, fmtDuration, shiftMonth, summarizeMonth, teacherBranchBatches, workedMinutes } from '../../lib/teachers/teacherMonth'
 import ApplyLeaveModal from './ApplyLeaveModal'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
@@ -109,6 +109,7 @@ export default function AttendanceSection({ teacher, today, canApply, canDecide 
             {summary.inOnly > 0 && <> · Not punched out {summary.inOnly}</>}
             {' '}· No punch {summary.noPunch} · On leave {summary.leave}
             {summary.notPulled > 0 && <> · Not pulled yet {summary.notPulled}</>}
+            {summary.workedMinutes > 0 && <> · {fmtDuration(summary.workedMinutes)} worked</>}
           </p>
           <p className="text-[12px] text-ink-3 mb-4">
             {lastPulled ? `Last pulled from EIS on ${fmtTimestamp(lastPulled)}.` : 'Not pulled from EIS yet for this month.'}
@@ -162,6 +163,7 @@ export default function AttendanceSection({ teacher, today, canApply, canDecide 
                     <th scope="col" className="py-2 pr-3 font-semibold">Day</th>
                     <th scope="col" className="py-2 pr-3 font-semibold">In</th>
                     <th scope="col" className="py-2 pr-3 font-semibold">Out</th>
+                    <th scope="col" className="py-2 pr-3 font-semibold">Hours</th>
                     <th scope="col" className="py-2 font-semibold">Note</th>
                   </tr>
                 </thead>
@@ -184,6 +186,18 @@ export default function AttendanceSection({ teacher, today, canApply, canDecide 
                             {p.outTime ? fmtClock(p.outTime) : <span className="text-yellow-800">Not punched out</span>}
                           </div>
                         ))}
+                      </td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {r.punches.map(p => {
+                          const mins = workedMinutes(p.inTime, p.outTime)
+                          return (
+                            <div key={p.branch}>
+                              {mins === null
+                                ? <span className="text-ink-3" aria-label="No hours: not punched out">—</span>
+                                : fmtDuration(mins)}
+                            </div>
+                          )
+                        })}
                       </td>
                       <td className="py-2">
                         {STATUS_TEXT[r.status] ?? (r.status === 'holiday' ? r.holiday : '')}
