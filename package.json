@@ -24,6 +24,7 @@
     "grading:preview": "node scripts/grading/preview.js",
     "grading:rotate": "python -E -P scripts/grading/pages.py rotate",
     "grading:commit": "node scripts/grading/commit.js",
+    "staff:save": "node scripts/staff-attendance/save.js",
     "grading:purge": "node scripts/grading/purge.js",
     "grading:hand-compare": "node scripts/grading/hand-compare.js",
     "grading:vault": "node scripts/grading/vault.js",
