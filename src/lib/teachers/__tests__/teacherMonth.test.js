@@ -6,6 +6,8 @@ import {
   teacherHoliday,
   buildTeacherMonth,
   summarizeMonth,
+  workedMinutes,
+  fmtDuration,
   validateLeaveRequest,
   LEAVE_BACKDATE_DAYS,
   LEAVE_MAX_DAYS,
@@ -157,7 +159,45 @@ describe('summarizeMonth', () => {
       { status: 'in-out' }, { status: 'in-out' }, { status: 'in-only' },
       { status: 'no-punch' }, { status: 'leave' }, { status: 'sunday' }, { status: 'not-pulled' },
     ]
-    expect(summarizeMonth(rows)).toEqual({ present: 3, inOnly: 1, noPunch: 1, leave: 1, notPulled: 1 })
+    expect(summarizeMonth(rows)).toEqual({ present: 3, inOnly: 1, noPunch: 1, leave: 1, notPulled: 1, workedMinutes: 0 })
+  })
+
+  it('adds up the time worked, leaving out days with no punch-out', () => {
+    const rows = [
+      { status: 'in-out', punches: [{ branch: 'LWS Pune', inTime: '10:52', outTime: '18:05' }] },
+      { status: 'in-out', punches: [{ branch: 'APJ', inTime: '08:00', outTime: '09:30' },
+                                    { branch: 'LWS Pune', inTime: '11:00', outTime: '17:00' }] },
+      { status: 'in-only', punches: [{ branch: 'LWS Pune', inTime: '10:41', outTime: null }] },
+    ]
+    expect(summarizeMonth(rows).workedMinutes).toBe(433 + 90 + 360)
+  })
+})
+
+describe('workedMinutes', () => {
+  it('is out minus in, in minutes', () => {
+    expect(workedMinutes('10:52', '18:05')).toBe(433)
+    expect(workedMinutes('09:00', '09:00')).toBe(0)
+  })
+
+  it('reads times with seconds', () => {
+    expect(workedMinutes('10:52:00', '18:05:00')).toBe(433)
+  })
+
+  it('is null with no out, or anything unreadable', () => {
+    expect(workedMinutes('10:41', null)).toBeNull()
+    expect(workedMinutes(null, '18:00')).toBeNull()
+    expect(workedMinutes('soon', '18:00')).toBeNull()
+    expect(workedMinutes('18:00', '10:00')).toBeNull()
+  })
+})
+
+describe('fmtDuration', () => {
+  it('writes hours and minutes', () => {
+    expect(fmtDuration(433)).toBe('7h 13m')
+    expect(fmtDuration(480)).toBe('8h')
+    expect(fmtDuration(45)).toBe('45m')
+    expect(fmtDuration(0)).toBe('0m')
+    expect(fmtDuration(1574)).toBe('26h 14m')
   })
 })
 
