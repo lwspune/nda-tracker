@@ -62,6 +62,19 @@ export const STAFF_PERMISSIONS = [
     description: 'Mark lecture absentees and homework / notes defaulters for any batch. Cannot send the WhatsApp alerts to parents.',
     badge: '📋 lecture log & homework',
   },
+  {
+    // Opens the superadmin-only Fees page to the people who collect fees
+    // (owner, 2026-12-16). Unlike the switches above this is a DATABASE
+    // boundary, not visibility: the fee tables are superadmin-only by RLS, and
+    // is_fee_staff() (supabase/migrations/*_fee_staff_access.sql) reads this
+    // field from the live row. Read + call notes only: sending stays with the
+    // superadmin, and the send endpoint 403s teachers regardless.
+    key: 'fees',
+    field: 'feesAccess',
+    label: 'Fee collection',
+    description: 'See the Fees page (reminders, upcoming, overdue, call list) and add call notes. Cannot send reminders or import fee data.',
+    badge: '₹ fee collection',
+  },
 ]
 
 const BY_KEY = Object.fromEntries(STAFF_PERMISSIONS.map(p => [p.key, p]))

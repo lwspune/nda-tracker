@@ -1,0 +1,120 @@
+import { supabase } from '../../lib/supabase'
+import { getSession } from './session'
+
+// The Teachers page's reads and leave actions. Supabase only, and stateless:
+// every call returns what it read, nothing is kept in the store or persisted
+// (no saveToStorage allow-list entry — this is not faculty_state data).
+//
+// The tables are private by RLS (migration teacher_attendance_1): a teacher
+// reads their own rows, superadmin reads all, a plain admin reads none. Leave is
+// written only through the teacher_leave_* functions, which re-check every rule;
+// attendance is written only by the EIS pull (service role).
+//
+// A failed read returns { ok:false } — never an empty month, which would read
+// as "no punch" on every day.
+
+const hhmm = t => (t ? String(t).slice(0, 5) : null)
+
+const toLeave = r => ({
+  id: r.id,
+  teacherId: r.teacher_id,
+  fromDate: r.from_date,
+  toDate: r.to_date,
+  reason: r.reason,
+  status: r.status,
+  appliedAt: r.applied_at,
+  decidedBy: r.decided_by ?? null,
+  decidedAt: r.decided_at ?? null,
+  decisionNote: r.decision_note ?? null,
+})
+
+const LEAVE_COLS = 'id, teacher_id, from_date, to_date, reason, status, applied_at, decided_by, decided_at, decision_note'
+
+// The database's refusals, worded for the person who caused them.
+function leaveError(error) {
+  if (error?.code === '23P01') return 'This overlaps leave you have already applied for.'
+  if (error?.code === '42501') return 'You are not allowed to do that.'
+  const m = String(error?.message ?? 'Something went wrong.').trim()
+  return m.charAt(0).toUpperCase() + m.slice(1).replace(/\.?$/, '.')
+}
+
+async function call(fn, args) {
+  if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+  const { data, error } = await supabase.rpc(fn, args)
+  if (error) {
+    console.error(`[teacherAttendance] ${fn} failed:`, error)
+    return { ok: false, error: leaveError(error) }
+  }
+  return { ok: true, data }
+}
+
+export const createTeacherAttendanceSlice = (_set, _get) => ({
+  async loadTeacherMonth({ teacherId, from, to }) {
+    if (!teacherId) return { ok: false, error: 'No teacher.' }
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+
+    const [att, pulls, leaves] = await Promise.all([
+      supabase.from('teacher_attendance')
+        .select('date, branch, in_time, out_time, punches')
+        .eq('teacher_id', teacherId).gte('date', from).lte('date', to)
+        .order('date', { ascending: false }),
+      supabase.from('teacher_attendance_pulls')
+        .select('branch, from_date, to_date, pulled_at')
+        .eq('teacher_id', teacherId).lte('from_date', to).gte('to_date', from)
+        .order('pulled_at', { ascending: false }),
+      // From the month's start onward, not just within it: a request for next
+      // week must be visible while the teacher is still looking at this month.
+      supabase.from('teacher_leaves')
+        .select(LEAVE_COLS)
+        .eq('teacher_id', teacherId).gte('to_date', from)
+        .order('from_date', { ascending: false }),
+    ])
+    const failed = [att, pulls, leaves].find(r => r.error)
+    if (failed) {
+      console.error('[teacherAttendance] loadTeacherMonth failed:', failed.error)
+      return { ok: false, error: `Could not load attendance: ${failed.error.message}` }
+    }
+
+    return {
+      ok: true,
+      attendance: (att.data ?? []).map(r => ({
+        date: r.date,
+        branch: r.branch,
+        inTime: hhmm(r.in_time),
+        outTime: hhmm(r.out_time),
+        punches: (r.punches ?? []).map(hhmm),
+      })),
+      pulls: (pulls.data ?? []).map(r => ({
+        branch: r.branch, fromDate: r.from_date, toDate: r.to_date, pulledAt: r.pulled_at,
+      })),
+      leaves: (leaves.data ?? []).map(toLeave),
+    }
+  },
+
+  // Superadmin's queue. RLS returns nothing to anyone else.
+  async loadPendingTeacherLeaves() {
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+    const { data, error } = await supabase.from('teacher_leaves')
+      .select(LEAVE_COLS).eq('status', 'pending').order('applied_at', { ascending: true })
+    if (error) {
+      console.error('[teacherAttendance] loadPendingTeacherLeaves failed:', error)
+      return { ok: false, error: error.message }
+    }
+    return { ok: true, leaves: (data ?? []).map(toLeave) }
+  },
+
+  async applyTeacherLeave({ fromDate, toDate, reason }) {
+    const r = await call('teacher_leave_apply', { p_from: fromDate, p_to: toDate, p_reason: String(reason ?? '').trim() })
+    return r.ok ? { ok: true, id: r.data } : r
+  },
+
+  async cancelTeacherLeave(id) {
+    const r = await call('teacher_leave_cancel', { p_id: id })
+    return r.ok ? { ok: true } : r
+  },
+
+  async decideTeacherLeave(id, approve, note = null) {
+    const r = await call('teacher_leave_decide', { p_id: id, p_approve: approve, p_note: note })
+    return r.ok ? { ok: true } : r
+  },
+})

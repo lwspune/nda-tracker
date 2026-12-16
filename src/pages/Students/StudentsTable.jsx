@@ -4,6 +4,7 @@ import StudentRowEditor from './StudentRowEditor'
 import { visibleBatchOptions } from '../../lib/batchVisibility'
 
 const PAGE_SIZE = 25
+const NOT_RECORDED = '__not_recorded__'
 
 // Build a name → exam-count + last-activity lookup once per render.
 function buildActivityIndex(exams, students) {
@@ -52,6 +53,7 @@ export default function StudentsTable({
   const [batchFilter, setBatchF]    = useState('all')
   const [statusFilter, setStatus]   = useState('all')
   const [alignFilter, setAlignF]    = useState('all')
+  const [addedByFilter, setAddedBy] = useState('all')
   const [page, setPage]             = useState(1)
   const [editingId, setEditingId]   = useState(null)
 
@@ -71,6 +73,11 @@ export default function StudentsTable({
   // Distinct filter options
   const allBranches = useMemo(
     () => [...new Set(students.map(s => s.branch).filter(Boolean))].sort(),
+    [students]
+  )
+  // Who added them (EIS "Added By"). NOT_RECORDED is a sentinel no staff name can equal.
+  const allAddedBy = useMemo(
+    () => [...new Set(students.map(s => s.addedBy).filter(Boolean))].sort(),
     [students]
   )
   const allBatches = useMemo(
@@ -102,6 +109,8 @@ export default function StudentsTable({
       if (branchFilter !== 'all' && s.branch !== branchFilter) return false
       if (batchFilter  !== 'all' && !(s.batches || []).includes(batchFilter)) return false
       if (statusFilter !== 'all' && s.accountStatus !== statusFilter) return false
+      if (addedByFilter === NOT_RECORDED && s.addedBy) return false
+      if (addedByFilter !== 'all' && addedByFilter !== NOT_RECORDED && s.addedBy !== addedByFilter) return false
       if (alignFilter  === 'aligned'   && !isAligned(s)) return false
       if (alignFilter  === 'unaligned' &&  isAligned(s)) return false
       if (q) {
@@ -115,7 +124,7 @@ export default function StudentsTable({
       return true
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students, search, branchFilter, batchFilter, statusFilter, alignFilter, centralSet, showAlign])
+  }, [students, search, branchFilter, batchFilter, statusFilter, alignFilter, addedByFilter, centralSet, showAlign])
 
   // Reset to page 1 whenever a filter changes — useMemo above changes identity, page state below resets
   // (Use a derived clamp so we don't need a useEffect with `set` inside.)
@@ -178,6 +187,17 @@ export default function StudentsTable({
           <option value="Quit">Quit</option>
         </select>
 
+        <select
+          aria-label="Added by filter"
+          value={addedByFilter}
+          onChange={e => { setAddedBy(e.target.value); resetPage() }}
+          className="form-input text-[12px] w-auto max-w-[200px]"
+        >
+          <option value="all">Added by: anyone</option>
+          {allAddedBy.map(n => <option key={n} value={n}>{n}</option>)}
+          <option value={NOT_RECORDED}>Not recorded</option>
+        </select>
+
         {showAlign && (
           <select
             aria-label="Alignment filter"
@@ -207,6 +227,7 @@ export default function StudentsTable({
               <th className="px-3 py-2">Batch(es)</th>
               <th className="px-3 py-2 hidden md:table-cell">Mobile</th>
               <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2 hidden md:table-cell">Added by</th>
               {showAlign && <th className="px-3 py-2">Aligned</th>}
               <th className="px-3 py-2 hidden md:table-cell text-right">Exams</th>
               <th className="px-3 py-2 hidden md:table-cell">Last activity</th>
@@ -216,7 +237,7 @@ export default function StudentsTable({
           <tbody>
             {pageItems.length === 0 && (
               <tr>
-                <td colSpan={showAlign ? 10 : 9} className="px-4 py-8 text-center text-ink-3 italic">
+                <td colSpan={showAlign ? 11 : 10} className="px-4 py-8 text-center text-ink-3 italic">
                   No students match the current filters.
                 </td>
               </tr>
@@ -268,6 +289,9 @@ export default function StudentsTable({
                         {s.accountStatus === 'Block' ? 'Blocked' : (s.accountStatus || '—')}
                       </Badge>
                     </td>
+                    <td data-testid="added-by" className="px-3 py-2 text-ink-2 hidden md:table-cell whitespace-nowrap">
+                      {s.addedBy || '—'}
+                    </td>
                     {showAlign && (
                       <td className="px-3 py-2">
                         {isAligned(s) ? (
@@ -292,7 +316,7 @@ export default function StudentsTable({
                   </tr>
                   {isEditing && (
                     <tr key={`${s.lwsId}-editor`}>
-                      <td colSpan={showAlign ? 10 : 9} className="p-0">
+                      <td colSpan={showAlign ? 11 : 10} className="p-0">
                         <StudentRowEditor
                           lwsId={s.lwsId}
                           name={s.name}

@@ -6,4 +6,4 @@ export { findDuplicateCandidates,
          getUnmatchedExamNames,
          findExamNameCandidates,
          nameMatchReasons }         from './deduplication'
-export { mergeStudentRecords }     from './recordMerge'
+export { mergeStudentRecords, keepAddedBy } from './recordMerge'

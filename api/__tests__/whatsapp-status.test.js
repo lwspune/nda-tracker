@@ -81,6 +81,7 @@ describe('whatsapp-status — the answer', () => {
       configured: {
         examResults: true, late: true, lectureMiss: false, examAbsence: false,
         homework: false, mentorNudge: false, hostelAlert: false, attendanceReport: false,
+        feeBefore: false, feeOverdue: false,
       },
     })
   })

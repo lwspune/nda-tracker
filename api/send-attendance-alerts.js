@@ -1,7 +1,7 @@
 import { readEnvLocal, envReader } from './_env.js'
 import { createClient } from '@supabase/supabase-js'
 import { buildDailyChain, resolveOnLeave, buildWardenAlert } from '../src/lib/analytics/chain.js'
-import { isTeacherUser } from './_authRole.js'
+import { isTeacherUser, isSuperadminUser } from './_authRole.js'
 import { bearerFrom, getUserOrNull } from './_auth.js'
 import { normMobile } from './_mobile.js'
 import { sendWabridge, fmtDate } from './_wabridge.js'
@@ -10,12 +10,16 @@ import { WHATSAPP_FLOWS } from '../src/lib/whatsappFlows.js'
 import { makeDayOff, normalizeHolidayRow, filterWorkingDaysByStudent } from '../src/lib/holidays.js'
 import { isBlockedStatus } from '../src/lib/accountStatus.js'
 import { reportTimes, ATTENDANCE_REPORT_BRANCH, ATTENDANCE_REPORT_GROUP } from '../src/lib/punchReport.js'
+import { planReminders } from '../src/lib/fees/reminders.js'
+import { toPlannerStudents, sentLogFromRows, feeMessageVariables, formatLongDate, FEE_SEND_GROUP } from '../src/lib/fees/feeMessage.js'
 
 // Two attendance-alert flows share one Serverless Function (Vercel Hobby caps a
 // deployment at 12). Dispatched by `kind` in the POST body:
 //   • kind: 'lecture' (default)    — per-student lecture-miss alerts to student + parents.
 //   • kind: 'hostel'               — warden alert for APJ boarders who fell off the daily chain.
 //   • kind: 'attendance-report'    — the nightly in/out punch report to LWS Pune student + parents.
+//   • kind: 'fee-reminders'        — the daily fee reminders (before / after a due date),
+//                                    superadmin only.
 //   • kind: 'whatsapp-status'      — which WhatsApp flows have a template ID set, for the
 //                                    Settings → WhatsApp badge. Booleans only; sends nothing.
 //                                    Lodged here only because of the function cap.
@@ -61,6 +65,7 @@ export default async function handler(req, res) {
   if (kind === 'hostel') return handleHostelAlert(req, res)
   if (kind === 'whatsapp-status') return handleWhatsappStatus(req, res)
   if (kind === 'attendance-report') return handleAttendanceReport(req, res)
+  if (kind === 'fee-reminders') return handleFeeReminders(req, res)
   return handleLectureAbsences(req, res)
 }
 
@@ -484,4 +489,160 @@ async function handleWhatsappStatus(req, res) {
   const shared = Boolean(pick('WABRIDGE_APP_KEY') && pick('WABRIDGE_AUTH_KEY') && pick('WABRIDGE_DEVICE_ID'))
   const configured = Object.fromEntries(WHATSAPP_FLOWS.map(f => [f.key, Boolean(pick(f.envVar))]))
   res.status(200).json({ ok: true, shared, configured })
+}
+
+// ── kind: 'fee-reminders' — the daily fee reminders ─────────────────────────
+// Superadmin only: fee data never reaches a teacher or the shared admin login.
+// The browser sends student ids only, in groups of FEE_SEND_GROUP. Everything
+// else (what is owed, which step is due, who is told, whether it already went)
+// is recomputed here from the database with the same planReminders() the Fees
+// page previews with, so a stale or tampered page cannot send a wrong amount.
+//
+// Body: { which: 'before' | 'overdue', lwsIds: string[], redirectTo? }
+const FEE_FLOWS = {
+  before:  { flow: 'feeBefore',  envVar: 'WABRIDGE_FEE_BEFORE_TEMPLATE_ID',  label: 'before-due' },
+  overdue: { flow: 'feeOverdue', envVar: 'WABRIDGE_FEE_OVERDUE_TEMPLATE_ID', label: 'overdue' },
+}
+
+function istTodayIso() {
+  return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+function isoMinusDays(iso, days) {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10)
+}
+
+async function handleFeeReminders(req, res) {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Method Not Allowed' }); return
+  }
+  const { which, lwsIds, redirectTo } = req.body || {}
+  const cfg = FEE_FLOWS[which]
+  if (!cfg) { res.status(400).json({ ok: false, error: "which must be 'before' or 'overdue'" }); return }
+
+  const pick = envReader()
+  const appKey     = pick('WABRIDGE_APP_KEY')
+  const authKey    = pick('WABRIDGE_AUTH_KEY')
+  const deviceId   = pick('WABRIDGE_DEVICE_ID')
+  const templateId = pick(cfg.envVar)
+  if (!appKey || !authKey || !deviceId || !templateId) {
+    res.status(500).json({ ok: false, error: `Fee reminder template not configured. Set ${cfg.envVar} (plus app/auth/device) in Vercel env.` })
+    return
+  }
+
+  const jwt = bearerFrom(req)
+  if (!jwt) { res.status(401).json({ ok: false, error: 'Unauthorized — no session token' }); return }
+  const supabaseUrl  = pick('VITE_SUPABASE_URL')
+  const supabaseAnon = pick('VITE_SUPABASE_ANON_KEY')
+  const user = await getUserOrNull(createClient(supabaseUrl, supabaseAnon), jwt)
+  if (!user) { res.status(401).json({ ok: false, error: 'Unauthorized — invalid session' }); return }
+  if (isTeacherUser(user)) { res.status(403).json({ ok: false, error: 'Forbidden' }); return }
+  // Fees are superadmin-only; the shared admin login is deliberately excluded.
+  if (!isSuperadminUser(user)) { res.status(403).json({ ok: false, error: 'Forbidden' }); return }
+
+  if (!Array.isArray(lwsIds) || lwsIds.length === 0 || lwsIds.length > FEE_SEND_GROUP
+      || lwsIds.some(id => typeof id !== 'string' || !id)) {
+    res.status(400).json({ ok: false, error: `lwsIds must hold 1 to ${FEE_SEND_GROUP} student ids` }); return
+  }
+  const ids = [...new Set(lwsIds)]
+
+  const db = createClient(supabaseUrl, supabaseAnon, { global: { headers: { Authorization: `Bearer ${jwt}` } } })
+  const redirectNorm = redirectTo ? normMobile(redirectTo) : null
+  if (!redirectNorm && await refuseIfFlowOff(db, cfg.flow, res)) return
+
+  const today = istTodayIso()
+
+  // Fresh data only: a parent who paid yesterday must not be chased off an
+  // old report. The reports are taken in the evening, so yesterday's is fine.
+  const { data: imports, error: iErr } = await db
+    .from('fee_imports').select('report_date').order('imported_at', { ascending: false }).limit(1)
+  if (iErr) { res.status(500).json({ ok: false, error: 'Could not read fee imports: ' + iErr.message }); return }
+  const reportDate = imports?.[0]?.report_date
+  if (!reportDate) { res.status(409).json({ ok: false, error: 'No fee data has been imported yet.' }); return }
+  if (reportDate < isoMinusDays(today, 1)) {
+    res.status(409).json({ ok: false, stale: true, error: `Fee data is from ${formatLongDate(reportDate)}. Update it from EIS before sending.` })
+    return
+  }
+
+  // Every read fails closed: without it there is no amount, no number, or no
+  // way to tell a reminder already sent.
+  const [dues, students, log] = await Promise.all([
+    db.from('fee_dues').select('lws_id, due_date, amount').in('lws_id', ids),
+    db.from('students').select('lws_id, canonical_name, branch, account_status, mobile, parent_mobiles').in('lws_id', ids),
+    db.from('fee_reminders').select('lws_id, due_date, step, status').in('lws_id', ids),
+  ])
+  for (const [what, r] of [['fee dues', dues], ['students', students], ['the reminder log', log]]) {
+    if (r.error || !Array.isArray(r.data)) {
+      res.status(500).json({ ok: false, error: `Could not read ${what}: ${r.error?.message || 'no rows returned'}` }); return
+    }
+  }
+
+  const plan = planReminders({
+    students: toPlannerStudents(students.data, dues.data),
+    today,
+    sent: sentLogFromRows(log.data),
+  })
+  const due = new Map(plan.send.filter(r => r.kind === which).map(r => [r.lwsId, r]))
+  const skippedWhy = new Map(plan.skipped.map(r => [r.lwsId, r.reason]))
+  const nameOf = new Map(students.data.map(s => [s.lws_id, asciiClean(s.canonical_name)]))
+
+  const lines = []
+  let sent = 0, failed = 0, skipped = 0, alreadySent = 0
+  for (const id of ids) {
+    const who = nameOf.get(id) ? `${nameOf.get(id)} (${id})` : id
+    const r = due.get(id)
+    if (!r) {
+      const why = skippedWhy.get(id)
+      if (why === 'already sent') alreadySent++
+      else skipped++
+      lines.push(`  SKIP ${who} — ${why ?? `no ${cfg.label} reminder today`}`)
+      continue
+    }
+    const variables = feeMessageVariables(r, nameOf.get(id) || id)
+
+    if (redirectNorm) {
+      const { ok, detail } = await sendWabridge(appKey, authKey, deviceId, templateId, redirectNorm, variables)
+      if (ok) { lines.push(`  SENT → ${who} (test → ${redirectNorm})`); sent++ }
+      else    { lines.push(`  FAIL → ${who} (test → ${redirectNorm}): ${detail}`); failed++ }
+      continue
+    }
+
+    const mobile = normMobile(r.recipient.mobile)
+    const row = {
+      lws_id: id, due_date: r.dueDate, step: r.step, kind: r.kind, amount: r.amount,
+      recipient_role: r.recipient.role, mobile, sent_on: today, status: 'sending', detail: null,
+      created_by: user.email ?? null,
+    }
+    // Claim the reminder BEFORE sending: the unique (lws_id, due_date, step)
+    // stops a second tab sending it too. A failed earlier attempt is reclaimed.
+    let claimedId = null
+    const ins = await db.from('fee_reminders').insert(row).select('id').single()
+    if (!ins.error) {
+      claimedId = ins.data.id
+    } else if (ins.error.code === '23505') {
+      const re = await db.from('fee_reminders').update(row)
+        .eq('lws_id', id).eq('due_date', r.dueDate).eq('step', r.step).eq('status', 'failed')
+        .select('id')
+      claimedId = re.data?.[0]?.id ?? null
+      if (!claimedId) { lines.push(`  SKIP ${who} — already sent`); alreadySent++; continue }
+    } else {
+      lines.push(`  STOP ${who} — could not record the reminder: ${ins.error.message}`)
+      res.status(500).json({ ok: false, error: 'Could not record a reminder, so the rest were not sent: ' + ins.error.message, sent, failed, skipped, alreadySent, lines })
+      return
+    }
+
+    const { ok, detail } = await sendWabridge(appKey, authKey, deviceId, templateId, mobile, variables)
+    if (ok) { lines.push(`  SENT → ${who} (${r.recipient.role} → ${mobile})`); sent++ }
+    else    { lines.push(`  FAIL → ${who} (${r.recipient.role} → ${mobile}): ${detail}`); failed++ }
+    const { error: uErr } = await db.from('fee_reminders')
+      .update({ status: ok ? 'sent' : 'failed', detail: ok ? null : String(detail).slice(0, 500) })
+      .eq('id', claimedId)
+    if (uErr) {
+      console.error('[fee-reminders] could not update the log:', uErr.message)
+      lines.push(`  WARN could not record the result for ${who}: ${uErr.message}`)
+    }
+  }
+
+  lines.push(`Done. Sent: ${sent}  Failed: ${failed}  Skipped: ${skipped}  Already sent: ${alreadySent}`)
+  res.status(200).json({ ok: true, sent, failed, skipped, alreadySent, lines })
 }

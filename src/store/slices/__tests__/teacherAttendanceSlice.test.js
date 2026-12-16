@@ -1,0 +1,138 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('../../../lib/supabase', () => ({
+  supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getSession: vi.fn() } },
+}))
+
+import { supabase } from '../../../lib/supabase'
+import { createTeacherAttendanceSlice } from '../teacherAttendanceSlice'
+
+// A chainable query builder; each table gets its own so the three reads of a
+// month can answer differently.
+function builder({ data = [], error = null } = {}) {
+  const b = {}
+  for (const m of ['select', 'eq', 'lte', 'gte', 'order', 'in']) b[m] = vi.fn(() => b)
+  b.then = (res, rej) => Promise.resolve({ data, error }).then(res, rej)
+  return b
+}
+
+function session(active = true) {
+  supabase.auth.getSession.mockResolvedValue({
+    data: { session: active ? { user: { email: 't@lws' } } : null },
+  })
+}
+
+const slice = createTeacherAttendanceSlice(() => {}, () => ({}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  supabase.from.mockReset()
+  supabase.rpc.mockReset()
+})
+
+describe('loadTeacherMonth', () => {
+  it('reads attendance, pulls and leave for the teacher and range', async () => {
+    session()
+    const att = builder({ data: [{ date: '2026-11-30', branch: 'LWS Pune', in_time: '10:37:00', out_time: '17:25:00', punches: ['10:37:00', '17:25:00'] }] })
+    const pulls = builder({ data: [{ branch: 'LWS Pune', from_date: '2026-11-01', to_date: '2026-11-30', pulled_at: '2026-12-01T05:00:00Z' }] })
+    const leaves = builder({ data: [{ id: 'l1', from_date: '2026-11-10', to_date: '2026-11-11', reason: 'Fever', status: 'approved', applied_at: 'x', decided_by: 's', decided_at: 'y', decision_note: null }] })
+    supabase.from.mockImplementation(t => ({ teacher_attendance: att, teacher_attendance_pulls: pulls, teacher_leaves: leaves })[t])
+
+    const r = await slice.loadTeacherMonth({ teacherId: 't1', from: '2026-11-01', to: '2026-11-30' })
+
+    expect(r.ok).toBe(true)
+    expect(r.attendance).toEqual([{ date: '2026-11-30', branch: 'LWS Pune', inTime: '10:37', outTime: '17:25', punches: ['10:37', '17:25'] }])
+    expect(r.pulls).toEqual([{ branch: 'LWS Pune', fromDate: '2026-11-01', toDate: '2026-11-30', pulledAt: '2026-12-01T05:00:00Z' }])
+    expect(r.leaves[0]).toMatchObject({ id: 'l1', fromDate: '2026-11-10', toDate: '2026-11-11', status: 'approved', reason: 'Fever' })
+
+    expect(att.eq).toHaveBeenCalledWith('teacher_id', 't1')
+    expect(att.gte).toHaveBeenCalledWith('date', '2026-11-01')
+    expect(att.lte).toHaveBeenCalledWith('date', '2026-11-30')
+    // Ranges that merely overlap the month count.
+    expect(pulls.lte).toHaveBeenCalledWith('from_date', '2026-11-30')
+    expect(pulls.gte).toHaveBeenCalledWith('to_date', '2026-11-01')
+    // Leave runs from the month's start onward, so a request for next week
+    // is visible while the teacher is still looking at this month.
+    expect(leaves.gte).toHaveBeenCalledWith('to_date', '2026-11-01')
+    expect(leaves.lte).not.toHaveBeenCalled()
+  })
+
+  it('keeps an in-only day in-only', async () => {
+    session()
+    const att = builder({ data: [{ date: '2026-11-25', branch: 'LWS Pune', in_time: '10:41:00', out_time: null, punches: ['10:41:00'] }] })
+    supabase.from.mockImplementation(t => (t === 'teacher_attendance' ? att : builder()))
+    const r = await slice.loadTeacherMonth({ teacherId: 't1', from: '2026-11-01', to: '2026-11-30' })
+    expect(r.attendance[0]).toMatchObject({ inTime: '10:41', outTime: null })
+  })
+
+  it('reports a failed read instead of returning an empty month', async () => {
+    session()
+    supabase.from.mockImplementation(t => (t === 'teacher_attendance_pulls' ? builder({ error: { message: 'boom' } }) : builder()))
+    const r = await slice.loadTeacherMonth({ teacherId: 't1', from: '2026-11-01', to: '2026-11-30' })
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/boom/) })
+  })
+
+  it('refuses without a session or a teacher', async () => {
+    session(false)
+    expect((await slice.loadTeacherMonth({ teacherId: 't1', from: 'a', to: 'b' })).ok).toBe(false)
+    session()
+    expect((await slice.loadTeacherMonth({ teacherId: '', from: 'a', to: 'b' })).ok).toBe(false)
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
+describe('loadPendingTeacherLeaves', () => {
+  it('returns every pending request, oldest first', async () => {
+    session()
+    const b = builder({ data: [{ id: 'l1', teacher_id: 't1', from_date: '2026-12-10', to_date: '2026-12-10', reason: 'x', status: 'pending' }] })
+    supabase.from.mockReturnValue(b)
+    const r = await slice.loadPendingTeacherLeaves()
+    expect(r).toEqual({ ok: true, leaves: [expect.objectContaining({ id: 'l1', teacherId: 't1', status: 'pending' })] })
+    expect(b.eq).toHaveBeenCalledWith('status', 'pending')
+    expect(b.order).toHaveBeenCalledWith('applied_at', { ascending: true })
+  })
+})
+
+describe('leave actions go through the database functions', () => {
+  it('applies', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: 'new-id', error: null })
+    const r = await slice.applyTeacherLeave({ fromDate: '2026-12-10', toDate: '2026-12-11', reason: '  Family function ' })
+    expect(supabase.rpc).toHaveBeenCalledWith('teacher_leave_apply', { p_from: '2026-12-10', p_to: '2026-12-11', p_reason: 'Family function' })
+    expect(r).toEqual({ ok: true, id: 'new-id' })
+  })
+
+  it('words an overlap for the teacher', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '23P01', message: 'this overlaps leave you have already applied for' } })
+    const r = await slice.applyTeacherLeave({ fromDate: '2026-12-10', toDate: '2026-12-11', reason: 'x y z' })
+    expect(r).toEqual({ ok: false, error: 'This overlaps leave you have already applied for.' })
+  })
+
+  it('passes the database wording through for a rule it broke', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'leave can start at most 7 days ago' } })
+    const r = await slice.applyTeacherLeave({ fromDate: '2026-11-01', toDate: '2026-11-01', reason: 'x y z' })
+    expect(r).toEqual({ ok: false, error: 'Leave can start at most 7 days ago.' })
+  })
+
+  it('cancels', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await slice.cancelTeacherLeave('l1')).toEqual({ ok: true })
+    expect(supabase.rpc).toHaveBeenCalledWith('teacher_leave_cancel', { p_id: 'l1' })
+  })
+
+  it('decides', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await slice.decideTeacherLeave('l1', false, 'Exam week')).toEqual({ ok: true })
+    expect(supabase.rpc).toHaveBeenCalledWith('teacher_leave_decide', { p_id: 'l1', p_approve: false, p_note: 'Exam week' })
+  })
+
+  it('refuses without a session', async () => {
+    session(false)
+    expect((await slice.cancelTeacherLeave('l1')).ok).toBe(false)
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+})

@@ -318,3 +318,14 @@ Added after this spec shipped; it follows every rule above (registry row, server
 - **Groups.** The browser posts 10 students per request (about 30 messages); the endpoint refuses more than `ATTENDANCE_REPORT_GROUP` (25). `vercel.json` gives `send-attendance-alerts.js` `maxDuration: 60`.
 - **The same upload saves the day's P/A (2026-10-30).** "Save & send" writes `student_attendance` first and sends only if that succeeded; "Save attendance only" writes without messaging. A test send writes nothing. See [`FLOWS.md`](./FLOWS.md) → Daily attendance report.
 - Replaces the `Attendance Automation.ipynb` notebook, which read *Recent Punch* as the out time, sent repeated Reg Nos twice, and messaged one number per student.
+
+## 14. Ninth and tenth flows — fee reminders (2026-12-16)
+
+`feeBefore` (Fee due soon) and `feeOverdue` (Fee overdue): two registry rows, so each template can be approved and switched on alone. Both are sent by `kind:'fee-reminders'` on `api/send-attendance-alerts.js` with `which: 'before' | 'overdue'`, and each request passes through `refuseIfFlowOff` for its own flow.
+
+- **Superadmin only**, unlike every other flow: the endpoint 403s teachers and the shared admin login. The Settings card is still visible to any admin (it shows configuration, no fee data), so the switch can be flipped by an admin; the sends cannot.
+- **Templates (not yet approved).** `WABRIDGE_FEE_BEFORE_TEMPLATE_ID`: `{{1}}` name, `{{2}}` amount (`Rs 25,000`), `{{3}}` due date (`31 December 2026`). `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID`: `{{1}}` name, `{{2}}` amount overdue, `{{3}}` oldest unpaid due date, `{{4}}` days late. Built by `feeMessageVariables` (`src/lib/fees/feeMessage.js`), ASCII only, Indian digit grouping done by hand rather than with `toLocaleString`.
+- **One recipient per student per day:** the first usable parent number, or for APJ the student when no parent number is on record. Every other flow messages student and all parents; fees go to whoever pays.
+- **Never twice:** `fee_reminders` UNIQUE `(lws_id, due_date, step)`, claimed before the send; `failed` rows may be reclaimed. Redirected test sends neither claim nor check.
+- **Freshness gate:** 409 when the last `fee_imports.report_date` is older than yesterday, so nobody is chased for a fee paid since.
+- Walkthrough and rules: [`FLOWS.md`](./FLOWS.md) → Fee reminders.

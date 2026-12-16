@@ -30,6 +30,7 @@ vi.mock('../StudentsTable', () => ({
   default: ({ students, activeStudent, isAdmin }) => (
     <div data-testid="students-table"
          data-count={students.length}
+         data-added-by={students.map(s => s.addedBy).join('|')}
          data-active={activeStudent || ''}
          data-faculty={String(isAdmin)} />
   ),
@@ -148,6 +149,15 @@ describe('StudentsPage — student list source', () => {
     ])
     renderPage()
     expect(screen.getByTestId('students-table')).toHaveAttribute('data-count', '2')
+  })
+
+  it('passes who added each student to the table, blank when unknown', () => {
+    setStudentList([
+      { lws_id: 'LWS-001', canonical_name: 'Aarav', added_by: 'Staff One' },
+      { lws_id: 'LWS-002', canonical_name: 'Bina' },
+    ])
+    renderPage()
+    expect(screen.getByTestId('students-table')).toHaveAttribute('data-added-by', 'Staff One|')
   })
 
   it('falls back to studentProfiles canonical entries when studentList is empty', () => {

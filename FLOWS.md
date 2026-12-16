@@ -176,6 +176,28 @@ A new privilege tier (**superadmin**) above admin gates a Teacher Feedback page 
 
 **Data loaded** (seeded via the superadmin REST path, not the in-app importer): four cycles — `01/02/03 LWS Pune` (Feb/Apr/May) + `03 APJ` (Apr), ~499 rows. Block→teacher mapping differs per form and is supplied by the user (the sheet doesn't carry teacher names; only the form's section titles do). `teacher_name` is shared across branches where applicable (e.g. Akash Rathod Sir appears in LWS + APJ), so the default "all cycles" card blends branches — filter by teacher + cycle to isolate. Bulk-seed recipe (no service key): memory [[reference_supabase_seed_without_service_key]].
 
+### Teachers page — EIS in/out times, leave, daily lectures (2026-12-08)
+
+One page, two doors. **Superadmin:** sidebar **Teachers** → every teacher record as a card (a "N leave request(s)" badge when any are pending) → one teacher. **Teacher:** sidebar **My Page** → the same view of themselves only (`findTeacherByEmail` on the session email; an email that matches no record gets a "not linked" state, never someone else's page). A plain admin with no role claim gets neither the menu item nor the data. Code: `src/pages/Teachers/`, `src/store/slices/teacherAttendanceSlice.js`, `src/lib/teachers/`.
+
+**Daily attendance (in / out).** A month at a time, newest day first, up to today (`buildTeacherMonth`). Each day is one of: in + out · in only ("not punched out") · on leave · Sunday · holiday · **No punch** · **Not pulled yet**. A holiday counts only when every branch the teacher teaches in is off that day (`teacherHoliday`, via the same `dayOffReason` the student metrics use). A teacher who swipes at both branches shows both. The header says when EIS was last read.
+
+**Where the times come from — the pull.** EIS has no all-staff export; each person's swipes sit on their own *Punch Monitor Detail* page. So the pull is a Claude Code session driving the owner's Chrome (skill `staff-attendance`): per branch (LWS → "LWS Pune", APJSCH → "APJ"), HRM → Employee List, **Role = Faculty** only, each person's Full View (Login Id = email) → Punches → date range → read *All Marks*. Read-only in EIS throughout. Everything read goes into one scratchpad JSON, then:
+
+```
+npm run staff:save -- <pull.json>            # dry run: who matched and how, problems, not-Faculty count
+npm run staff:save -- <pull.json> --apply    # after the owner OKs it
+npm run staff:save -- <pull.json> --link="LWS Pune:EMP21=<teacher id>" --apply   # name a teacher by hand
+```
+
+`planPull` matches each employee by saved link, then email, then name; anything unsure is listed and not saved. `--apply` calls `teacher_attendance_replace` per teacher+branch (replace the range, record the pull) and stores new links so the next pull matches by itself. The range runs from the last pull's `to_date` (read again) to today. First real pull: 1 Nov – 8 Dec 2026, 6 records saved, 1 EIS Faculty member with no teacher record left out.
+
+**Leave.** The teacher presses **Apply for leave** → first day, last day, reason → `teacher_leave_apply` (full days, up to 31, back to 7 days ago in IST, no overlap with their own pending/approved leave). It shows as *Pending*; they can **Withdraw** it until it is decided. The superadmin sees it on the teacher's page and in the list badge, and presses **Approve** or **Reject** (`teacher_leave_decide`). Approved and pending leave mark their days *On leave* on the attendance table. No WhatsApp or email is sent either way, and nothing goes to EIS.
+
+**Daily lectures.** Pick a day → that teacher's timetabled periods plus any extra classes they filed, each marked **Filed · N absent** or **Not filed** — the same `getTeacherLecturesForDate` + `withFilingStatus` pairing as `/school-attendance`, read from `lecture_submissions`. Past days are drawn from the **current** timetable (see `SUGGESTIONS.md` 2026-12-08).
+
+**Boundaries.** Read-only for the teacher apart from their own leave. RLS is the boundary (see `DATABASE_SCHEMA.md` §12 and `GUARDRAILS.md` → Teachers page); the page and menu gates are presentation.
+
 ### Daily Quiz (2026-06-05)
 In-app daily MCQ quizzes — a **tracked replacement for the Google Forms** a teacher used. The win over Forms: students log in by mobile (→ `lws_id`), so every attempt attributes cleanly with **zero name-matching** (no dedup mess), and questions carry chapter/difficulty tags so results feed analytics.
 
@@ -266,3 +288,27 @@ Boarder attendance across the hostel/mess day, scoped to `branch='APJ'`. **Admin
 Day-scholars are excluded from the boarder roster + warden alert via `students.residential` (day-scholar = `false`); the board and endpoint both scope to boarders.
 
 **Deferred (Phase 3+):** nightly cron auto-send, a persistent alert/notify log ("did we alert?"), parent notification, per-student boarding timeline in `StudentView`, compliance % reports, time-granular partial leave.
+
+### Fee reminders (superadmin + fee collection staff, 2026-12-16)
+
+**Who sees it.** The superadmin, and teachers with **Fee collection** switched on in Settings → Teachers (the people who collect fees: whoever added the student in EIS). The superadmin shares `nda-tracker.vercel.app/fees` (copyable on the page); staff sign in with their own login and land on Fees, opened on the **Added by** filter matching their name, which they can widen to everyone. Every list carries an Added by column. Staff read everything and add call notes; sending and importing stay with the superadmin. The database enforces it (`is_fee_staff()`, see GUARDRAILS → Per-person staff permissions).
+
+EIS holds every fee schedule and receipt; the tracker reminds families on WhatsApp and gives the office a call list. EIS can only SMS or email, and never on its own.
+
+**Daily routine ("update data", `.claude/skills/update-data/SKILL.md`).** Claude, in the owner's Chrome, exports EIS → Due & Over Due report → **Over Due Report** and **EMI Report**, each with **All Data** (the on-screen view is cut to 365 days and halved the overdue list), never pressing EIS's own Send Notification. Then `npm run fees:import -- <over due.xls> <emi.xls>` dry-runs: parses both (`src/lib/fees/eisDueReport.js`, refusing a row whose instalments do not add up to its Amount), joins them to students by `eis_reg_no` (`importPayload.js`), prints counts and today's reminder counts, and with `--apply` replaces `fee_dues` through `fee_import_apply`. EIS students the tracker does not hold go in `fee_imports.unmatched` and are listed at the foot of the Fees page.
+
+**Student status check (same routine, 2026-12-16).** A student who left in EIS but is Active here would still be reminded. Claude exports EIS → Student Search (Batch **Current + Complete** — with no batch ticked EIS hides completed batches — and Archive Status **Both**) → **Export Data → Excel** (never the CSV, which shifts columns) once per EIS branch (the file has no Branch column, so each is named on the command line) and runs `npm run eis:check -- --apj=<file> --lws=<file>` (`src/lib/eisStudentCheck.js`). It prints LWS ids and EIS numbers only: **left in EIS, active here** (a Block/Old EIS account, or archived — measured over 103 left students, the other signals never occur alone) — **blocked on every run** (owner's standing OK), guarded so a status changed since the read is left alone, and capped at 10: more blocks nobody until the owner says so (`--allow-many`); **active in EIS, blocked here** and **branch differs** — reported, never changed; EIS students not in the tracker; and tracker students in neither file (not checked). Batch differences are not compared: the owner edits batches by hand. Every run also sets `students.added_by` from EIS's **Added By** through `addedByName` (Om Prakash / Chaitanya Takale → Chaitanya Takale, anyone else → Ravi Nagpurkar; owner's rule; a blank in EIS never clears it), shown on the Students table (column + filter) and the student's profile. EIS's student search leaves out students who have left, so theirs mostly stays blank.
+
+**Who gets what (`src/lib/fees/reminders.js` `planReminders`, rules in `DEFAULT_RULES`).** At most one message per student per day:
+- **Before:** every day for the 15 days before the nearest instalment (`before-15` … `before-1`); nothing on the due date itself.
+- **Overdue:** on days 3, 10, 17 and 24 after the oldest unpaid instalment (`overdue-1` … `overdue-4`), for the sum of everything overdue. Overdue wins over a coming instalment. Days 1 and 2 send nothing, not even the coming one, so it cannot read as if the late one were paid. A missed day catches up to the current step, never sends the skipped ones.
+- **Over 90 days late:** no WhatsApp. The student is on the **call list**, where the office adds notes (`fee_call_notes`).
+- **Recipient:** the first usable parent number; for **APJ only**, the student's own number when no parent number is on record (57 active APJ students had none, 2026-12-16). LWS Pune without a parent number is skipped and listed. Blocked / quit / inactive students are never messaged, and stay on the call list marked as such.
+
+**Branch filter.** A Branch picker (All branches, or each tracker branch that has fees) filters the planner's input, so the tiles, every tab, the tab counts and the ids a Send posts all follow it; the reminder log follows the student's tracker branch, the unmatched list its EIS branch (`TRACKER_BRANCH_FOR_EIS`). The tracker branch, not EIS's, decides: they differ for a student the status check lists under "branch differs".
+
+**Sending (Fees page → Reminders today).** Two sections, Before and Overdue, each sent in one press with a confirming click, in groups of 25 ids to `api/send-attendance-alerts.js` `kind:'fee-reminders'`. The server: superadmin only (403 for teachers and the shared admin login); the flow switch (`feeBefore` / `feeOverdue`, separate so each template can go live alone); refuses data older than yesterday's reports (409); re-reads dues, students and the log and re-plans with the same `planReminders`, so the request carries ids only; claims each reminder in `fee_reminders` before sending; marks it `sent` or `failed` (a failed one is retried by the next send). A test send goes to one number, sends the first reminder of the section and logs nothing.
+
+**Templates.** Variables (`feeMessageVariables`, ASCII only): before → `[name, "Rs 25,000", "31 December 2026"]`; overdue → `[name, "Rs 17,000", oldest due date, days late]`. Env vars `WABRIDGE_FEE_BEFORE_TEMPLATE_ID`, `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID`; the endpoint fails closed (500) and the page disables the button until each is set.
+
+**Not built yet:** collections (receipts) and the per-student fee view; the receipts export gave 266 rows where EIS's screen said 804 and must be understood first. Attendance and new-student import in the daily routine.

@@ -13,6 +13,7 @@
  *   Scalar (lws_id, canonical_name, mobile, dob, gender, email, eis_reg_no,
  *           branch, registration_date, account_status, coming_status, quit_date):
  *     → primary wins
+ *   added_by:          primary's, else secondary's (keepAddedBy)
  *   name_variants:     union; secondary's canonical_name added
  *   evalbee_roll_nos:  union (dedup)
  *   match_signatures:  union (dedup)
@@ -25,6 +26,11 @@
  * @param {string} secondaryLwsId lws_id of the record to remove
  * @returns {Array} updated students array
  */
+/** Who added the merged student: the primary's EIS "Added By", else the secondary's. */
+export function keepAddedBy(primary, secondary) {
+  return primary?.added_by || secondary?.added_by || ''
+}
+
 export function mergeStudentRecords(students, primaryLwsId, secondaryLwsId) {
   const primary   = students.find(s => s.lws_id === primaryLwsId)
   const secondary = students.find(s => s.lws_id === secondaryLwsId)
@@ -61,6 +67,7 @@ export function mergeStudentRecords(students, primaryLwsId, secondaryLwsId) {
 
   const merged = {
     ...primary,
+    added_by:         keepAddedBy(primary, secondary),
     name_variants:    unionStrings(primary.name_variants, secondaryNameVariants),
     evalbee_roll_nos: unionStrings(primary.evalbee_roll_nos, secondary.evalbee_roll_nos),
     match_signatures: unionStrings(primary.match_signatures, secondary.match_signatures),

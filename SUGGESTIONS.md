@@ -6,6 +6,28 @@ A running list of actionable improvements surfaced during `/update-docs` runs an
 
 ---
 
+## 2026-12-08
+
+### Approved teacher leave doesn't take that teacher's periods off the filing board
+
+The Teachers page (2026-12-08) shows approved leave on the teacher's own attendance table and nowhere else. The Lecture log's `FilingBoard` and the teacher's `/school-attendance` day still list every period that teacher was timetabled for, so a teacher on approved leave shows as *outstanding* on each of them. Deferred by the owner when the page was scoped ("approved leave does not yet change the filing board"). Doing it means deciding what a period with an absent teacher IS — not owed, owed by a substitute, or owed by nobody — which is a timetable question, not a leave one. Readers to change if decided: `buildFilingBoard` and `getTeacherLecturesForDate` (`src/lib/teacherDay.js`), with `teacher_leaves` read under the superadmin/own RLS (the office admin cannot read it today, so the board would need its own read path).
+
+### The filing board doesn't skip holidays
+
+Found while building the Teachers page, whose month view does skip them (`teacherHoliday`). `FilingBoard` lists a day's timetabled periods with no check against `attendance_holidays`, so on a branch holiday every period reads *outstanding*. Fix: filter the board's periods through `dayOffReason` for the batch's branch, as the student attendance readers do (`src/lib/holidays.js`). Small, but it changes a shipped admin screen.
+
+### Past days on the Teachers page use today's timetable
+
+`LecturesSection` builds a past day's periods from the **current** `timetables`/`timetableMappings`, so after a timetable change an old day shows the new periods (a period that moved can read *Not filed* on a day it was filed under its old slot). Same limitation as `/school-attendance` and `FilingBoard`; the filed periods themselves are in `lecture_submissions`. A real fix needs timetable history, which nothing keeps. Worth it only if the page is used to look back more than a week or two.
+
+### Suraj Gurav (LWS EMP11) is Faculty in EIS but has no teacher record
+
+The first staff pull (1 Nov – 8 Dec 2026) left him out: no `timetableTeachers` record matches his email or name, and he had no swipes in the range. If he teaches, add him in Settings → Teachers (with his EIS login email) and the next pull matches him by email; if he doesn't, nothing to do — the pull keeps listing him as unmatched. Also: Deepak Honrao is the only Faculty on APJSCH's EIS list and had no APJ swipes, so APJ school teachers are either not in EIS or not under Role = Faculty; worth a look before relying on the APJ side.
+
+### Staff attendance is pulled by hand
+
+Each pull is a Claude Code session reading one EIS page per teacher (about a minute per person). Fine weekly; if the owner wants it daily, the options are a scheduled session or asking EIS for an export/API. Not done: the owner chose the browser route.
+
 ## 2026-11-23
 
 ### Teachers can write `students` and `student_batches` directly

@@ -709,3 +709,24 @@ describe('StudentView — student portal layout', () => {
     expect(getSubjectSelect()).toBeInTheDocument()
   })
 })
+
+describe('StudentView — added by', () => {
+  const profile = (over) => ({
+    name: 'Aarav Sharma', nameVariants: [], lwsId: 'L001', branch: '', batches: [], mobile: '',
+    parentMobiles: [], regDate: '', accountStatus: '', comingStatus: '', ...over,
+  })
+
+  it('names who added the student on the profile', () => {
+    mockStore.studentProfiles = { 'Aarav Sharma': profile({ addedBy: 'Staff One' }) }
+    setExams([makeExam({ studentName: 'Aarav Sharma', examName: 'Mock 1' })])
+    renderView('Aarav Sharma')
+    expect(screen.getByText('Added by Staff One')).toBeInTheDocument()
+  })
+
+  it('says nothing when it is not recorded', () => {
+    mockStore.studentProfiles = { 'Aarav Sharma': profile({ addedBy: '' }) }
+    setExams([makeExam({ studentName: 'Aarav Sharma', examName: 'Mock 1' })])
+    renderView('Aarav Sharma')
+    expect(screen.queryByText(/Added by/)).toBeNull()
+  })
+})

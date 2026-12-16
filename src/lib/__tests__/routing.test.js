@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   isSchoolAttendancePath, isHostelAttendancePath, buildCaptureUrl, isScanPath,
-  scanExamIdFromSearch, buildScanUrl,
+  scanExamIdFromSearch, buildScanUrl, isFeesPath, FEES_PATH,
   SCHOOL_ATTENDANCE_PATH, HOSTEL_ATTENDANCE_PATH,
 } from '../routing'
 
@@ -134,5 +134,30 @@ describe('buildScanUrl', () => {
   // An id with a character that needs escaping must not break the link.
   it('escapes the id', () => {
     expect(buildScanUrl('a b&c', 'https://x.test', '/')).toBe('https://x.test/scan?exam=a%20b%26c')
+  })
+})
+
+// The link the owner shares with the fee-collection staff: they sign in and land
+// on the Fees page.
+describe('isFeesPath', () => {
+  it('is /fees', () => {
+    expect(FEES_PATH).toBe('/fees')
+  })
+
+  it('matches on the Vercel base and under the GitHub Pages base', () => {
+    expect(isFeesPath('/fees', '/')).toBe(true)
+    expect(isFeesPath('/fees/', '/')).toBe(true)
+    expect(isFeesPath('/nda-tracker/fees', '/nda-tracker/')).toBe(true)
+  })
+
+  it('does not match the root, other pages or a lookalike', () => {
+    expect(isFeesPath('/', '/')).toBe(false)
+    expect(isFeesPath('/fees-old', '/')).toBe(false)
+    expect(isFeesPath('/school-attendance', '/')).toBe(false)
+    expect(isFeesPath(undefined)).toBe(false)
+  })
+
+  it('builds a shareable link with buildCaptureUrl', () => {
+    expect(buildCaptureUrl(FEES_PATH, 'https://nda-tracker.vercel.app', '/')).toBe('https://nda-tracker.vercel.app/fees')
   })
 })

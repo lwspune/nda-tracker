@@ -383,3 +383,35 @@ describe('StudentsTable — archived batches', () => {
     expect(editor.getAttribute('data-available-batches')).toBe('B1')
   })
 })
+
+describe('StudentsTable — added by', () => {
+  const props = () => makeProps({
+    students: [
+      makeStudent({ lwsId: 'LWS-001', name: 'Aarav Sharma',    addedBy: 'Staff One' }),
+      makeStudent({ lwsId: 'LWS-002', name: 'Bina Patil',      addedBy: 'Staff Two' }),
+      makeStudent({ lwsId: 'LWS-003', name: 'Chetan Kulkarni', addedBy: '' }),
+    ],
+  })
+
+  it('shows who added each student, and a dash when it is not recorded', () => {
+    render(<StudentsTable {...props()} />)
+    expect(screen.getByRole('columnheader', { name: 'Added by' })).toBeInTheDocument()
+    const cells = ['Aarav Sharma', 'Bina Patil', 'Chetan Kulkarni']
+      .map(n => within(screen.getByText(n).closest('tr')).getByTestId('added-by').textContent)
+    expect(cells).toEqual(['Staff One', 'Staff Two', '—'])
+  })
+
+  it('filters by who added them, including the students with nobody recorded', async () => {
+    const user = userEvent.setup()
+    render(<StudentsTable {...props()} />)
+    const filter = screen.getByLabelText('Added by filter')
+    expect(within(filter).getAllByRole('option').map(o => o.textContent))
+      .toEqual(['Added by: anyone', 'Staff One', 'Staff Two', 'Not recorded'])
+    await user.selectOptions(filter, 'Staff Two')
+    expect(screen.queryByText('Aarav Sharma')).not.toBeInTheDocument()
+    expect(screen.getByText('Bina Patil')).toBeInTheDocument()
+    await user.selectOptions(filter, 'Not recorded')
+    expect(screen.getByText('Chetan Kulkarni')).toBeInTheDocument()
+    expect(screen.queryByText('Bina Patil')).not.toBeInTheDocument()
+  })
+})

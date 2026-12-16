@@ -43,6 +43,7 @@ export default function StudentsPage() {
           mobile:        s.mobile || '',
           accountStatus: s.account_status || '',
           nameVariants:  s.name_variants || [],
+          addedBy:       s.added_by || '',
         }))
         .filter(s => s.name)
         .sort((a, b) => a.name.localeCompare(b.name))
@@ -57,6 +58,7 @@ export default function StudentsPage() {
         mobile:        p.mobile || '',
         accountStatus: p.accountStatus || '',
         nameVariants:  p.nameVariants || [],
+        addedBy:       p.addedBy || '',
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [studentList, studentProfiles])
