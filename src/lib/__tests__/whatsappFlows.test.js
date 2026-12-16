@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { WHATSAPP_FLOWS, FLOW_KEYS, isFlowEnabled, isKnownFlow, getFlow } from '../whatsappFlows'
 
 describe('WHATSAPP_FLOWS registry', () => {
-  it('lists the eight send flows in a fixed order', () => {
+  it('lists the ten send flows in a fixed order', () => {
     expect(FLOW_KEYS).toEqual([
       'examResults', 'late', 'lectureMiss', 'examAbsence', 'homework', 'mentorNudge', 'hostelAlert',
       'attendanceReport',
+      'feeBefore',
+      'feeOverdue',
     ])
   })
 
@@ -15,6 +17,8 @@ describe('WHATSAPP_FLOWS registry', () => {
     expect(WHATSAPP_FLOWS.map(f => f.envVar).sort()).toEqual([
       'WABRIDGE_ATTENDANCE_REPORT_TEMPLATE_ID',
       'WABRIDGE_EXAM_ABSENCE_TEMPLATE_ID',
+      'WABRIDGE_FEE_BEFORE_TEMPLATE_ID',
+      'WABRIDGE_FEE_OVERDUE_TEMPLATE_ID',
       'WABRIDGE_HOMEWORK_TEMPLATE_ID',
       'WABRIDGE_HOSTEL_ALERT_TEMPLATE_ID',
       'WABRIDGE_LATE_TEMPLATE_ID',

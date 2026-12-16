@@ -113,6 +113,32 @@ export const WHATSAPP_FLOWS = [
     cron: null,
     settingsTab: null,
   },
+  // The two fee reminders are separate flows so each can go live as soon as
+  // its own template is approved. Superadmin-only at the endpoint.
+  {
+    key: 'feeBefore',
+    label: 'Fee due soon',
+    description: 'Every day in the 15 days before an instalment falls due, until it is paid.',
+    recipients: 'Parent (APJ: the student when no parent number is on record)',
+    trigger: 'Fees page, Reminders today',
+    endpoint: 'api/send-attendance-alerts.js',
+    envVar: 'WABRIDGE_FEE_BEFORE_TEMPLATE_ID',
+    variables: ['name', 'amount', 'due date'],
+    cron: null,
+    settingsTab: null,
+  },
+  {
+    key: 'feeOverdue',
+    label: 'Fee overdue',
+    description: 'On days 3, 10, 17 and 24 after an instalment was due, while it is unpaid. Past 90 days the student goes on the call list instead.',
+    recipients: 'Parent (APJ: the student when no parent number is on record)',
+    trigger: 'Fees page, Reminders today',
+    endpoint: 'api/send-attendance-alerts.js',
+    envVar: 'WABRIDGE_FEE_OVERDUE_TEMPLATE_ID',
+    variables: ['name', 'amount overdue', 'oldest due date', 'days late'],
+    cron: null,
+    settingsTab: null,
+  },
 ]
 
 export const FLOW_KEYS = WHATSAPP_FLOWS.map(f => f.key)
