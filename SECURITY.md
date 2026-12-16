@@ -110,7 +110,7 @@ Secrets are managed at three levels.
 
 | Where it lives | Examples | Risk if leaked |
 |---|---|---|
-| **Vercel environment** (production) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `WABRIDGE_*`, `SUPABASE_SERVICE_ROLE_KEY`, Gmail SMTP creds | Production-equivalent access |
+| **Vercel environment** (production) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `WABRIDGE_*`, `SUPABASE_SERVICE_ROLE_KEY`, Gmail SMTP creds, `GOPOST_FAMILIES_SECRET` | Production-equivalent access (`GOPOST_FAMILIES_SECRET`: every current student's and parent's mobile number, nothing else) |
 | **Browser bundle** (publicly visible) | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Read-only Postgres access subject to RLS — known and accepted |
 | **`.env.local`** (developer machine, gitignored) | `SUPABASE_SERVICE_ROLE_KEY` (for one-off scripts), `WABRIDGE_*` (for dev `/api/send-whatsapp`), Gmail SMTP creds | Same as Vercel; never commit |
 
@@ -170,6 +170,8 @@ For an audit or a data-subject request, the following tables hold student PII:
 2. `DELETE FROM exam_results WHERE student_name IN (canonical + variants)`. This is the only manual step — there is no FK from exam_results to students.
 3. Manually scrub `class_reports.text` and `student_plans.text` if either contains the student's name in narrative.
 4. Admin must log out and back in for the in-memory `studentProfiles` cache to refresh.
+
+**Numbers that leave the app (2026-12-16).** GoPost, LWS's marketing app (`gopostapp.vercel.app`), reads every current student's `mobile` and `parent_mobiles[]` (Block / Quit / Inactive left out, the WhatsApp send gate) once an hour through `kind: 'families'` on `api/quiz-import.js`, behind its own `GOPOST_FAMILIES_SECRET`. Only the numbers travel, each marked student or parent: no names, batches, marks or fees. GoPost uses them to answer families who write to the attendance WhatsApp number with "please call the office" and to keep them out of its leads. Each hourly read replaces GoPost's copy, so a deleted or blocked student's numbers leave GoPost within an hour; rotating the secret on both sides cuts the feed off.
 
 There is no automated "right-to-be-forgotten" tool today. If this becomes a recurring need, add a script under the `migrate_*` pattern.
 
