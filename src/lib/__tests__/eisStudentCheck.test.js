@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS } from '../eisStudentCheck'
+import { parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS, addedByName, planBlocks, MAX_AUTO_BLOCK } from '../eisStudentCheck'
 
 const HEADER = ['Sr. No.', 'Enq No.', 'RegistrationNo.', 'RegistrationDate', 'Name', 'Batch',
   'Fees Status', 'Coming Status', 'Account Status', 'Archived Status', 'Quit Date', 'Added By']
@@ -19,8 +19,20 @@ describe('parseEisStudentList', () => {
     expect(r).toEqual([
       { regNo: '2500001', left: false, signals: [], addedBy: 'Staff One' },
       { regNo: '2500002', left: true, signals: ['fees status Quit', 'account Block', 'archived', 'not coming', 'quit date 05/06/2026'], addedBy: '' },
-      { regNo: '2500003', left: true, signals: ['not coming'], addedBy: '' },
+      { regNo: '2500003', left: false, signals: ['not coming'], addedBy: '' },
     ])
+  })
+
+  it('counts a student as left only on a Block/Old account or archived, never on Not Coming, a quit date or fees Quit alone', () => {
+    // Measured 16 Dec 2026: all 103 left students carry one of the strong signals; the weak
+    // ones never appear alone. Left students are blocked automatically, so weak signals only inform.
+    const r = parseEisStudentList(sheet([
+      row(1, '1', { coming: 'Not Coming', quit: '01/12/2026', fees: 'Quit' }),
+      row(2, '2', { acct: 'Block' }),
+      row(3, '3', { archived: 'Archived' }),
+    ]))
+    expect(r.map(x => x.left)).toEqual([false, true, true])
+    expect(r[0].signals).toEqual(['fees status Quit', 'not coming', 'quit date 01/12/2026'])
   })
 
   it('refuses the whole file when a row has columns out of place (EIS CSV does not quote commas)', () => {
@@ -111,34 +123,72 @@ describe('compareEisStudents', () => {
   })
 })
 
+describe('addedByName — the owner\'s rule (16 Dec 2026)', () => {
+  it('gives Om Prakash\'s students to Chaitanya Takale, under either spelling of his name', () => {
+    expect(addedByName('Om Prakash')).toBe('Chaitanya Takale')
+    expect(addedByName('Chaitanya Takale')).toBe('Chaitanya Takale')
+    expect(addedByName('Chaitnya Takale')).toBe('Chaitanya Takale')
+  })
+
+  it('gives every other name to Ravi Nagpurkar, including names EIS adds later', () => {
+    expect(addedByName('Ravi Nagpurkar')).toBe('Ravi Nagpurkar')
+    expect(addedByName('Vilas Shinde')).toBe('Ravi Nagpurkar')
+    expect(addedByName('Someone New')).toBe('Ravi Nagpurkar')
+  })
+
+  it('leaves a blank blank', () => {
+    expect(addedByName('')).toBe('')
+  })
+})
+
 describe('compareEisStudents — added by', () => {
   const t = (id, reg, addedBy) => ({ lws_id: id, eis_reg_no: reg, branch: 'APJ', account_status: 'Active', added_by: addedBy })
   const e = (reg, addedBy) => ({ regNo: reg, left: false, signals: [], addedBy })
 
-  it("lists each tracker student whose Added By differs from EIS's, to copy over", () => {
+  it('lists each student whose stored name differs from the rule applied to EIS', () => {
     const r = compareEisStudents({
-      lists: { APJSCH: [e('1', 'Staff One'), e('2', 'Staff Two'), e('3', 'Staff Three')], LWS: [] },
-      tracker: [t('A1', '1', ''), t('A2', '2', 'Someone Else'), t('A3', '3', 'Staff Three')],
+      lists: { APJSCH: [e('1', 'Om Prakash'), e('2', 'Vilas Shinde'), e('3', 'Ravi Nagpurkar')], LWS: [] },
+      tracker: [t('A1', '1', 'Om Prakash'), t('A2', '2', ''), t('A3', '3', 'Ravi Nagpurkar')],
     })
     expect(r.addedByUpdates).toEqual([
-      { lwsId: 'A1', addedBy: 'Staff One' },
-      { lwsId: 'A2', addedBy: 'Staff Two' },
+      { lwsId: 'A1', addedBy: 'Chaitanya Takale' },
+      { lwsId: 'A2', addedBy: 'Ravi Nagpurkar' },
     ])
   })
 
   it('never clears a stored name because EIS left it blank', () => {
     const r = compareEisStudents({
       lists: { APJSCH: [e('1', '')], LWS: [] },
-      tracker: [t('A1', '1', 'Staff One')],
+      tracker: [t('A1', '1', 'Ravi Nagpurkar')],
     })
     expect(r.addedByUpdates).toEqual([])
   })
 
   it('treats a missing added_by (older rows, null) as blank', () => {
     const r = compareEisStudents({
-      lists: { APJSCH: [e('1', 'Staff One')], LWS: [] },
+      lists: { APJSCH: [e('1', 'Ravi Nagpurkar')], LWS: [] },
       tracker: [{ lws_id: 'A1', eis_reg_no: '1', branch: 'APJ', account_status: 'Active' }],
     })
-    expect(r.addedByUpdates).toEqual([{ lwsId: 'A1', addedBy: 'Staff One' }])
+    expect(r.addedByUpdates).toEqual([{ lwsId: 'A1', addedBy: 'Ravi Nagpurkar' }])
+  })
+})
+
+describe('planBlocks — the daily automatic block', () => {
+  const left = (n) => Array.from({ length: n }, (_, i) => ({ lwsId: `L${i}` }))
+
+  it(`blocks everyone who left in EIS, up to ${10} at once`, () => {
+    expect(MAX_AUTO_BLOCK).toBe(10)
+    expect(planBlocks(left(3))).toEqual({ block: ['L0', 'L1', 'L2'], held: [] })
+    expect(planBlocks(left(10)).block).toHaveLength(10)
+  })
+
+  it('blocks nobody and holds them all when more would be blocked at once: that is what a broken file looks like', () => {
+    const r = planBlocks(left(11))
+    expect(r.block).toEqual([])
+    expect(r.held).toHaveLength(11)
+  })
+
+  it('lets the owner pass the cap explicitly', () => {
+    expect(planBlocks(left(11), { allowMany: true }).block).toHaveLength(11)
   })
 })

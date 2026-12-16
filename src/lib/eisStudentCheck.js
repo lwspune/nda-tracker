@@ -9,6 +9,27 @@ import { isBlockedStatus } from './accountStatus.js'
 
 export const TRACKER_BRANCH_FOR_EIS = { APJSCH: 'APJ', LWS: 'LWS Pune' }
 
+// Who the tracker shows as having added a student (owner's rule, 16 Dec 2026): Om Prakash's
+// students belong to Chaitanya Takale, and every other name EIS records, including names it
+// adds later, to Ravi Nagpurkar. A blank stays blank. Applied on every copy from EIS, so a
+// one-off edit cannot be undone by the next day's run. Both spellings of Chaitanya are kept:
+// EIS had "Chaitnya" until the owner corrected it that day.
+const TO_CHAITANYA = new Set(['Om Prakash', 'Chaitanya Takale', 'Chaitnya Takale'])
+export function addedByName(eisName) {
+  if (!eisName) return ''
+  return TO_CHAITANYA.has(eisName) ? 'Chaitanya Takale' : 'Ravi Nagpurkar'
+}
+
+// Students who left in EIS are blocked here on every run (owner's standing OK, 16 Dec 2026).
+// More than this many at once is what a misread file looks like (a shifted CSV flagged 41),
+// so then nobody is blocked and they are listed for the owner instead.
+export const MAX_AUTO_BLOCK = 10
+export function planBlocks(leftButActive, { allowMany = false } = {}) {
+  const ids = leftButActive.map((s) => s.lwsId)
+  if (ids.length > MAX_AUTO_BLOCK && !allowMany) return { block: [], held: ids }
+  return { block: ids, held: [] }
+}
+
 const NOT_A_STUDENT_LIST =
   'This file is not an EIS Student List export (Student Search → Export Data → All Data).'
 
@@ -65,7 +86,12 @@ export function parseEisStudentList(rows) {
     if (cell(r[at.coming]).toLowerCase() === 'not coming') signals.push('not coming')
     const quit = cell(r[at.quit])
     if (quit) signals.push(`quit date ${quit}`)
-    out.push({ regNo, left: signals.length > 0, signals, addedBy: addedByAt < 0 ? '' : personName(r[addedByAt]) })
+    // Left = an EIS account that is not Active (Block / Old), or archived. Measured 16 Dec 2026:
+    // every one of 103 left students carries one of these; Not Coming, a quit date or a Quit fees
+    // status never appear alone, and alone they must not block a student (blocking stops login
+    // and every WhatsApp message). They stay in `signals` as detail.
+    const left = (acct && acct.toLowerCase() !== 'active') || Boolean(cell(r[at.archived]))
+    out.push({ regNo, left, signals, addedBy: addedByAt < 0 ? '' : personName(r[addedByAt]) })
   }
   return out
 }
@@ -74,8 +100,8 @@ export function parseEisStudentList(rows) {
  * lists:   { APJSCH: parsed[], LWS: parsed[] }
  * tracker: [{ lws_id, eis_reg_no, branch, account_status, added_by }]
  *
- * addedByUpdates lists students whose added_by should be copied from EIS. A blank in EIS never
- * clears a stored name: blank there means "not recorded", not "nobody".
+ * addedByUpdates lists students whose added_by should change: EIS's Added By through addedByName.
+ * A blank in EIS never clears a stored name: blank there means "not recorded", not "nobody".
  */
 export function compareEisStudents({ lists, tracker }) {
   const byReg = new Map()
@@ -103,8 +129,9 @@ export function compareEisStudents({ lists, tracker }) {
         notInTracker[eisBranch][e.left ? 'left' : 'active'] += 1
         continue
       }
-      if (e.addedBy && e.addedBy !== personName(t.added_by)) {
-        addedByUpdates.push({ lwsId: t.lws_id, addedBy: e.addedBy })
+      const shown = addedByName(e.addedBy)
+      if (shown && shown !== personName(t.added_by)) {
+        addedByUpdates.push({ lwsId: t.lws_id, addedBy: shown })
       }
       const status = cell(t.account_status)
       const blocked = isBlockedStatus(status)
