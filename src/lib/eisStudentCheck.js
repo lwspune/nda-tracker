@@ -13,11 +13,13 @@ const NOT_A_STUDENT_LIST =
   'This file is not an EIS Student List export (Student Search → Export Data → All Data).'
 
 const cell = (v) => (v == null ? '' : String(v).trim())
+const personName = (v) => cell(v).replace(/\s+/g, ' ')
 const regKey = (v) => cell(v).toLowerCase()
 
 /**
  * Rows of an EIS Student List sheet (array of arrays, as xlsx's sheet_to_json({header:1}) gives)
- * → [{ regNo, left, signals[] }]. Only rows numbered in the first column are students.
+ * → [{ regNo, left, signals[], addedBy }]. Only rows numbered in the first column are students.
+ * addedBy is EIS's "Added By" (the staff member who registered them); '' when blank or absent.
  */
 export function parseEisStudentList(rows) {
   const headerAt = (rows || []).slice(0, 10).findIndex(
@@ -32,6 +34,7 @@ export function parseEisStudentList(rows) {
     archived: col('Archived Status'), quit: col('Quit Date'),
   }
   if (Object.values(at).some((i) => i < 0)) throw new Error(NOT_A_STUDENT_LIST)
+  const addedByAt = col('Added By')   // optional: an older export without it reads as blank
 
   const out = []
   for (const r of rows.slice(headerAt + 1)) {
@@ -46,14 +49,17 @@ export function parseEisStudentList(rows) {
     if (cell(r[at.coming]).toLowerCase() === 'not coming') signals.push('not coming')
     const quit = cell(r[at.quit])
     if (quit) signals.push(`quit date ${quit}`)
-    out.push({ regNo, left: signals.length > 0, signals })
+    out.push({ regNo, left: signals.length > 0, signals, addedBy: addedByAt < 0 ? '' : personName(r[addedByAt]) })
   }
   return out
 }
 
 /**
  * lists:   { APJSCH: parsed[], LWS: parsed[] }
- * tracker: [{ lws_id, eis_reg_no, branch, account_status }]
+ * tracker: [{ lws_id, eis_reg_no, branch, account_status, added_by }]
+ *
+ * addedByUpdates lists students whose added_by should be copied from EIS. A blank in EIS never
+ * clears a stored name: blank there means "not recorded", not "nobody".
  */
 export function compareEisStudents({ lists, tracker }) {
   const byReg = new Map()
@@ -65,6 +71,7 @@ export function compareEisStudents({ lists, tracker }) {
   const leftButActive = []
   const activeButBlocked = []
   const branchDiffers = []
+  const addedByUpdates = []
   const notInTracker = {}
   const missingFromFile = {}
 
@@ -79,6 +86,9 @@ export function compareEisStudents({ lists, tracker }) {
       if (!t) {
         notInTracker[eisBranch][e.left ? 'left' : 'active'] += 1
         continue
+      }
+      if (e.addedBy && e.addedBy !== personName(t.added_by)) {
+        addedByUpdates.push({ lwsId: t.lws_id, addedBy: e.addedBy })
       }
       const status = cell(t.account_status)
       const blocked = isBlockedStatus(status)
@@ -101,5 +111,5 @@ export function compareEisStudents({ lists, tracker }) {
     ).length
   }
 
-  return { leftButActive, activeButBlocked, branchDiffers, notInTracker, missingFromFile }
+  return { leftButActive, activeButBlocked, branchDiffers, addedByUpdates, notInTracker, missingFromFile }
 }

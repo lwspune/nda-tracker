@@ -5,7 +5,11 @@
 // Both files come from EIS → Student Search → Export Data → All Data, one per EIS branch
 // (the export has no Branch column, so which file is which must be said).
 //
-// Dry run by default. It prints counts and ids only (LWS id + EIS number; no names, no numbers):
+// Every run copies EIS's "Added By" onto students.added_by (EIS's own record of who registered
+// the student; owner's standing OK, 2026-12-16). A blank in EIS never clears a stored name.
+//
+// Status changes are a dry run by default. It prints counts and ids only (LWS id + EIS number;
+// no student names, no numbers):
 //   - left in EIS but active here  → --apply marks these Quit (only on the owner's OK)
 //   - active in EIS but blocked here → reported, never changed
 //   - branch differs                 → reported, never changed
@@ -53,16 +57,28 @@ const key = env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_K
 if (!url || !key) fail('VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in .env.local.')
 const db = createClient(url, key, { auth: { persistSession: false } })
 
-const { data: tracker, error } = await db.from('students').select('lws_id, eis_reg_no, branch, account_status')
+const { data: tracker, error } = await db.from('students').select('lws_id, eis_reg_no, branch, account_status, added_by')
 if (error) fail(`could not read students: ${error.message}`)
 
 const r = compareEisStudents({ lists, tracker })
+
+// Added by: one update per staff name, so a handful of queries however many students.
+const byName = new Map()
+for (const u of r.addedByUpdates) byName.set(u.addedBy, [...(byName.get(u.addedBy) || []), u.lwsId])
+let copied = 0
+for (const [name, lwsIds] of byName) {
+  const { data, error: aErr } = await db.from('students').update({ added_by: name }).in('lws_id', lwsIds).select('lws_id')
+  if (aErr) fail(`could not save Added By: ${aErr.message}`)
+  copied += data.length
+}
 const ids = (rows, extra = () => '') => rows.map(x => `    ${x.lwsId}  EIS ${x.regNo}  ${x.eisBranch}${extra(x)}`).join('\n')
 
 for (const [b, list] of Object.entries(lists)) {
   const left = list.filter(s => s.left).length
   console.log(`${b}: ${list.length} students in the file (${list.length - left} active, ${left} left)`)
 }
+const withAddedBy = Object.values(lists).flat().filter(s => s.addedBy).length
+console.log(`Added by: copied from EIS for ${copied} students (${withAddedBy} in the files name someone)`)
 console.log(`\nLeft in EIS, active here: ${r.leftButActive.length}`)
 if (r.leftButActive.length) console.log(ids(r.leftButActive, x => `  (${x.signals.join(', ')})`))
 console.log(`Active in EIS, blocked here: ${r.activeButBlocked.length}  (report only)`)
