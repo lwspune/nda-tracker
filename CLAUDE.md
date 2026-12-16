@@ -58,6 +58,7 @@ npm run migrate:insights  # seed savedInsights → class_reports + student_plans
 npm run sync:students   # download Supabase → students_db.json (for Python scripts, needs key)
 # usual way: say "grade homework" (/grade skill) — pulls, one marking scheme per homework, one grader agent per submission, reviews, saves
 npm run fees:import -- <over due.xls> <emi.xls> [--apply]  # EIS due reports → fee_dues (dry run by default; counts only). Usually via "update data"
+npm run eis:check -- --apj=<file> --lws=<file> [--apply]  # EIS Student Search exports vs students: lists left-in-EIS-but-active (--apply marks them Quit, owner's OK only), blocked-but-active-in-EIS and branch differences (report only). Ids only. Usually via "update data"
 npm run grading:pull    # homework submissions waiting → grading-inbox/<id>/ (git-ignored) + _queue.json; clears finished folders; grade by scripts/grading/GRADING.md
 npm run grading:scheme -- <homework id> [--check]  # the homework's marking scheme template / is it current + complete
 npm run grading:preview -- <id>  # draw grade.json's page marks + build report.pdf; LOOK at every page (commit refuses an unpreviewed state)
@@ -81,7 +82,7 @@ node migrate_absence_times.js --dry-run   # freeze historical lecture_absences c
 | Command | Purpose |
 |---|---|
 | `/subtopic-analyse` | Near-duplicate subtopic names queried live from Supabase. Run after bulk tag uploads. |
-| `/update-data` (or "update data") | The owner's daily refresh: export the EIS Over Due + EMI reports in Chrome (read-only, never EIS's Send Notification), `fees:import` dry run then apply, report today's fee reminders. Attendance + new-student import to be added. `.claude/skills/update-data/SKILL.md`. |
+| `/update-data` (or "update data") | The owner's daily refresh: export the EIS Over Due + EMI reports in Chrome (read-only, never EIS's Send Notification), `fees:import` dry run then apply, `eis:check` student-status check (Quit only on the owner's OK), report today's fee reminders. Attendance + new-student import to be added. `.claude/skills/update-data/SKILL.md`. |
 | `/staff-attendance` (or "pull staff attendance") | Reads each Faculty member's swipes from EIS in the owner's Chrome (read-only, both branches), dry-runs `npm run staff:save`, shows the report, saves on OK. `.claude/skills/staff-attendance/SKILL.md`. |
 | `/grade` (or "grade homework") | Grades every waiting homework submission end to end: `.claude/skills/grade/SKILL.md` coordinates, `.claude/agents/marking-scheme-writer.md` + `homework-grader.md` draft (≤3 at once), the main session reviews and alone saves. |
 
