@@ -29,6 +29,20 @@ export function parseEmiCell(cell) {
   return out
 }
 
+const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 }
+
+// The title row ends with the day the report was taken: "EMI Report List 16 DEC 2026".
+// Null when it cannot be read: the import then asks for the date instead of
+// assuming today, because a stale file imported as fresh would send reminders
+// for fees already paid.
+function readReportDate(rows) {
+  const title = rows.slice(0, 3).flat().map(c => String(c)).find(c => /\d{1,2} [A-Z]{3} \d{4}/i.test(c))
+  const m = title?.match(/(\d{1,2}) ([A-Z]{3}) (\d{4})/i)
+  const month = m && MONTHS[m[2].toUpperCase()]
+  if (!month) return null
+  return `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}`
+}
+
 const toNumber = (v) => Number(String(v ?? '').replace(/,/g, ''))
 const sum = (xs) => Math.round(xs.reduce((a, x) => a + x.amount, 0) * 100) / 100
 
@@ -73,5 +87,5 @@ export function parseDueReport(rows) {
   }
 
   const branches = [...new Set(students.map(s => s.branch))].sort()
-  return { kind, students, problems, branches }
+  return { kind, reportDate: readReportDate(rows.slice(0, headerAt)), students, problems, branches }
 }

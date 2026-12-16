@@ -108,4 +108,16 @@ describe('parseDueReport', () => {
     ]))
     expect(r.branches).toEqual(['LWS'])
   })
+
+  it('reads the day the report was taken from its title row', () => {
+    const row = [1, 'LWS', '1', 'x', '', '', '5000', '', '[01/01/2027:5000.0]']
+    expect(parseDueReport(emiSheet([row])).reportDate).toBe('2026-12-16')
+    expect(parseDueReport(overdueSheet([row])).reportDate).toBe('2026-12-16')
+  })
+
+  it('gives a null report date when the title carries none, rather than guessing today', () => {
+    const sheet = emiSheet([[1, 'LWS', '1', 'x', '', '', '5000', '', '[01/01/2027:5000.0]']])
+    sheet[0] = ['EMI Report List', '', '', '', '', '', '', '', '']
+    expect(parseDueReport(sheet).reportDate).toBeNull()
+  })
 })
