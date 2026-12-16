@@ -289,7 +289,9 @@ Day-scholars are excluded from the boarder roster + warden alert via `students.r
 
 **Deferred (Phase 3+):** nightly cron auto-send, a persistent alert/notify log ("did we alert?"), parent notification, per-student boarding timeline in `StudentView`, compliance % reports, time-granular partial leave.
 
-### Fee reminders (superadmin-only, 2026-12-16)
+### Fee reminders (superadmin + fee collection staff, 2026-12-16)
+
+**Who sees it.** The superadmin, and teachers with **Fee collection** switched on in Settings → Teachers (the people who collect fees: whoever added the student in EIS). The superadmin shares `nda-tracker.vercel.app/fees` (copyable on the page); staff sign in with their own login and land on Fees, opened on the **Added by** filter matching their name, which they can widen to everyone. Every list carries an Added by column. Staff read everything and add call notes; sending and importing stay with the superadmin. The database enforces it (`is_fee_staff()`, see GUARDRAILS → Per-person staff permissions).
 
 EIS holds every fee schedule and receipt; the tracker reminds families on WhatsApp and gives the office a call list. EIS can only SMS or email, and never on its own.
 
