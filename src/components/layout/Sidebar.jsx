@@ -41,6 +41,9 @@ const NAV = [
   { id: 'monthlyReports', icon: '📨', label: 'Monthly Reports', adminOnly: true, permission: 'reports' },
   { id: 'settings',       icon: '⚙', label: 'Settings', adminOnly: true },
   { id: 'teacherFeedback', icon: '🗣', label: 'Feedback', superadminOnly: true },
+  // Fee reminders and the call list. Superadmin-only; RLS on every fee table
+  // is the real boundary.
+  { id: 'fees',            icon: '₹', label: 'Fees', superadminOnly: true },
 ]
 
 // Four links + More is what fits a 390px phone. Every page in one row (14 of

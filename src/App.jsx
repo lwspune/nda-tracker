@@ -21,6 +21,7 @@ import MonthlyReportsPage from './pages/MonthlyReports'
 import ErrorSetsPage from './pages/ErrorSets'
 import ItemStatsPage    from './pages/ItemStats'
 import TeacherFeedbackPage from './pages/TeacherFeedback'
+import FeesPage from './pages/Fees'
 import LoginPage, { clearStudentSession } from './components/auth/LoginPage'
 import StudentView from './pages/Students/StudentView'
 import FocusedExamResult from './pages/Students/FocusedExamResult'
@@ -177,6 +178,7 @@ export default function App() {
     monthlyReports:  <MonthlyReportsPage />,
     settings:        <SettingsPage />,
     teacherFeedback: <TeacherFeedbackPage />,
+    fees:            <FeesPage />,
   }
 
   return (
@@ -287,6 +289,7 @@ function OnlineAdminPortal({ session, onLogout }) {
     monthlyReports:  <MonthlyReportsPage />,
     settings:        <SettingsPage />,
     teacherFeedback: <TeacherFeedbackPage />,
+    fees:            <FeesPage />,
   }
 
   return (

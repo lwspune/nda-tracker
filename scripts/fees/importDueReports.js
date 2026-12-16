@@ -19,6 +19,9 @@ import { createClient } from '@supabase/supabase-js'
 import { readEnvLocal } from '../../api/_env.js'
 import { parseDueReport } from '../../src/lib/fees/eisDueReport.js'
 import { buildImportPayload } from '../../src/lib/fees/importPayload.js'
+import { planReminders } from '../../src/lib/fees/reminders.js'
+import { toPlannerStudents, sentLogFromRows } from '../../src/lib/fees/feeMessage.js'
+import { istToday } from '../../src/lib/fees/feesData.js'
 
 const XLSX = createRequire(import.meta.url)('xlsx')
 
@@ -54,7 +57,7 @@ const key = env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_K
 if (!url || !key) fail('VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in .env.local.')
 const db = createClient(url, key, { auth: { persistSession: false } })
 
-const { data: students, error: sErr } = await db.from('students').select('lws_id, eis_reg_no').not('eis_reg_no', 'is', null)
+const { data: students, error: sErr } = await db.from('students').select('lws_id, eis_reg_no, canonical_name, branch, account_status, mobile, parent_mobiles')
 if (sErr) fail(`could not read students: ${sErr.message}`)
 
 let payload
@@ -80,6 +83,19 @@ if (last?.[0]) {
 } else {
   console.log('  Last import: none (first import)')
 }
+
+// Today's reminders from these dues, counts only, with the planner the Fees
+// page and the send endpoint use.
+const { data: log, error: lErr } = await db.from('fee_reminders').select('lws_id, due_date, step, status')
+if (lErr) fail(`could not read the reminder log: ${lErr.message}`)
+const today = istToday()
+const plan = planReminders({ students: toPlannerStudents(students, payload.dues), today, sent: sentLogFromRows(log) })
+const countBy = (xs, key) => Object.entries(xs.reduce((a, x) => ((a[key(x)] = (a[key(x)] || 0) + 1), a), {}))
+  .map(([k, n]) => `${n} ${k}`).join(', ') || 'none'
+console.log(`\nReminders for ${today}:`)
+console.log(`  Ready:    ${countBy(plan.send, r => `${r.kind} to ${r.recipient.role}`)}`)
+console.log(`  Not sent: ${countBy(plan.skipped, r => r.reason)}`)
+console.log(`  Call list (over 90 days late): ${plan.callList.length} (${plan.callList.filter(c => c.blocked).length} blocked/quit)`)
 
 if (!apply) {
   console.log('\nDry run: nothing stored. Add --apply to import.')

@@ -1,0 +1,199 @@
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+let mockStore
+vi.mock('../../../store/useStore', () => ({ default: (selector) => selector(mockStore) }))
+
+let mockClient
+vi.mock('../../../lib/supabase', () => ({ get supabase() { return mockClient } }))
+
+const mockLoad = vi.fn()
+const mockAddNote = vi.fn()
+const mockSend = vi.fn()
+const mockStatus = vi.fn()
+vi.mock('../../../lib/fees/feesData', () => ({
+  loadFeesData: (...a) => mockLoad(...a),
+  addCallNote: (...a) => mockAddNote(...a),
+  sendFeeGroup: (...a) => mockSend(...a),
+  loadTemplateStatus: (...a) => mockStatus(...a),
+  istToday: () => '2026-12-16',
+}))
+
+import FeesPage from '../index'
+
+const student = (n, over = {}) => ({
+  lws_id: `LWS-${n}`, canonical_name: `Student ${n}`, branch: 'APJ', account_status: 'Active',
+  mobile: `98765432${String(n).padStart(2, '0')}`, parent_mobiles: [`91234567${String(n).padStart(2, '0')}`], ...over,
+})
+
+// 1: due in 5 days (before-5). 2: 10 days late (overdue-2). 3: 137 days late (call list).
+function data(over = {}) {
+  return {
+    lastImport: { report_date: '2026-12-16', imported_at: '2026-12-16T04:00:00Z', unmatched: [{ reg_no: '999', eis_branch: 'LWS', amount: 4000, oldest_due: '2026-01-01' }], problems: [] },
+    students: [student(1), student(2, { branch: 'LWS Pune' }), student(3)],
+    dues: [
+      { lws_id: 'LWS-1', due_date: '2026-12-21', amount: 25000 },
+      { lws_id: 'LWS-2', due_date: '2026-12-06', amount: 12000 },
+      { lws_id: 'LWS-3', due_date: '2026-08-01', amount: 30000 },
+    ],
+    reminders: [],
+    notes: [],
+    ...over,
+  }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockStore = { isSuperadmin: true, whatsappFlows: {} }
+  mockClient = { auth: { getSession: () => Promise.resolve({ data: { session: { user: { email: 'owner@example.com' } } } }) } }
+  mockLoad.mockResolvedValue(data())
+  mockStatus.mockResolvedValue({ shared: true, configured: { feeBefore: true, feeOverdue: true } })
+  mockSend.mockResolvedValue({ ok: true, sent: 1, failed: 0, skipped: 0, alreadySent: 0, lines: [] })
+})
+
+async function renderLoaded() {
+  render(<FeesPage />)
+  await screen.findByRole('tab', { name: /reminders today/i })
+}
+
+describe('FeesPage — who may see it', () => {
+  it('shows nothing of the fees to anyone but the superadmin', () => {
+    mockStore.isSuperadmin = false
+    render(<FeesPage />)
+    expect(screen.getByText(/only the superadmin/i)).toBeInTheDocument()
+    expect(mockLoad).not.toHaveBeenCalled()
+  })
+
+  it('asks for the live site when signed out (local admin has no session)', async () => {
+    mockClient = { auth: { getSession: () => Promise.resolve({ data: { session: null } }) } }
+    render(<FeesPage />)
+    expect(await screen.findByText(/sign in on the live site/i)).toBeInTheDocument()
+    expect(mockLoad).not.toHaveBeenCalled()
+  })
+
+  it('asks for the live site when there is no database connection (local admin)', () => {
+    mockClient = null
+    render(<FeesPage />)
+    expect(screen.getByText(/sign in on the live site/i)).toBeInTheDocument()
+    expect(mockLoad).not.toHaveBeenCalled()
+  })
+
+  it('says so when the data cannot be read, rather than showing nobody owing', async () => {
+    mockLoad.mockRejectedValue(new Error('permission denied'))
+    render(<FeesPage />)
+    expect(await screen.findByText(/could not load fees: permission denied/i)).toBeInTheDocument()
+  })
+})
+
+describe('FeesPage — overview', () => {
+  it('shows when the EIS data was taken', async () => {
+    await renderLoaded()
+    expect(screen.getByText(/EIS reports of 16 Dec 2026/)).toBeInTheDocument()
+  })
+
+  it('warns, and stops sending, when the data is older than yesterday', async () => {
+    mockLoad.mockResolvedValue(data({ lastImport: { ...data().lastImport, report_date: '2026-12-13' } }))
+    await renderLoaded()
+    expect(screen.getByText(/3 days old/i)).toBeInTheDocument()
+    for (const b of screen.getAllByRole('button', { name: /^send \d+/i })) expect(b).toBeDisabled()
+  })
+
+  it('names the EIS students the tracker does not hold', async () => {
+    await renderLoaded()
+    fireEvent.click(screen.getByText(/1 EIS student not in the tracker/i))
+    expect(screen.getByText('999')).toBeInTheDocument()
+  })
+})
+
+describe('FeesPage — reminders today', () => {
+  it('lists each reminder with its step, amount and masked number', async () => {
+    await renderLoaded()
+    const before = screen.getByRole('region', { name: /before the due date/i })
+    expect(within(before).getByText('Student 1')).toBeInTheDocument()
+    expect(within(before).getByText('5 days before')).toBeInTheDocument()
+    expect(within(before).getByText('₹25,000')).toBeInTheDocument()
+    expect(within(before).getByText(/Parent ••••6701/)).toBeInTheDocument()
+
+    const overdue = screen.getByRole('region', { name: /overdue/i })
+    expect(within(overdue).getByText('Student 2')).toBeInTheDocument()
+    expect(within(overdue).getByText('Overdue, reminder 2 of 4')).toBeInTheDocument()
+    // Student 3 is past 90 days: call list, no WhatsApp.
+    expect(screen.queryByRole('region', { name: /overdue/i }).textContent).not.toMatch(/Student 3/)
+  })
+
+  it('asks once before sending, then sends the section and reloads', async () => {
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Send 1 before-due reminder' }))
+    expect(mockSend).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /yes, send/i }))
+    await waitFor(() => expect(mockSend).toHaveBeenCalledWith(mockClient, { which: 'before', lwsIds: ['LWS-1'] }))
+    expect(await screen.findByText(/sent 1/i)).toBeInTheDocument()
+    await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(2))
+  })
+
+  it('sends a test of the first reminder to a number you give, logging nothing', async () => {
+    await renderLoaded()
+    const before = screen.getByRole('region', { name: /before the due date/i })
+    fireEvent.change(within(before).getByLabelText(/test number/i), { target: { value: '9000000001' } })
+    fireEvent.click(within(before).getByRole('button', { name: /send test/i }))
+    await waitFor(() => expect(mockSend).toHaveBeenCalledWith(mockClient, { which: 'before', lwsIds: ['LWS-1'], redirectTo: '9000000001' }))
+  })
+
+  it('keeps the button, disabled, while a template is not set', async () => {
+    mockStatus.mockResolvedValue({ shared: true, configured: { feeBefore: false, feeOverdue: true } })
+    await renderLoaded()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send 1 before-due reminder' })).toBeDisabled())
+    expect(screen.getByText(/WABRIDGE_FEE_BEFORE_TEMPLATE_ID/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send 1 overdue reminder' })).toBeEnabled()
+  })
+
+  it('keeps the button, disabled, while the flow is switched off', async () => {
+    mockStore.whatsappFlows = { feeOverdue: { enabled: false } }
+    await renderLoaded()
+    expect(screen.getByRole('button', { name: 'Send 1 overdue reminder' })).toBeDisabled()
+    expect(screen.getByText(/Fee overdue is switched off/i)).toBeInTheDocument()
+  })
+
+  it('does not offer a reminder already sent', async () => {
+    mockLoad.mockResolvedValue(data({ reminders: [{ id: 'r1', lws_id: 'LWS-1', due_date: '2026-12-21', step: 'before-5', kind: 'before', amount: 25000, recipient_role: 'parent', mobile: '919123456701', sent_on: '2026-12-16', status: 'sent', created_at: '2026-12-16T04:00:00Z' }] }))
+    await renderLoaded()
+    expect(screen.queryByRole('button', { name: /before-due reminder/ })).toBeNull()
+  })
+})
+
+describe('FeesPage — call list', () => {
+  it('lists students over 90 days late and saves a call note', async () => {
+    mockAddNote.mockResolvedValue({ id: 'n1', lws_id: 'LWS-3', note: 'Father pays on 20 Dec', created_by: 'owner@example.com', created_at: '2026-12-16T05:00:00Z' })
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /call list/i }))
+    const row = screen.getByText('Student 3').closest('tr')
+    expect(within(row).getByText('137')).toBeInTheDocument()
+    fireEvent.click(within(row).getByRole('button', { name: /add call note for student 3/i }))
+    fireEvent.change(screen.getByLabelText(/call note for student 3/i), { target: { value: 'Father pays on 20 Dec' } })
+    fireEvent.click(screen.getByRole('button', { name: /save note/i }))
+    await waitFor(() => expect(mockAddNote).toHaveBeenCalledWith(mockClient, 'LWS-3', 'Father pays on 20 Dec', 'owner@example.com'))
+    expect(await screen.findByText('Father pays on 20 Dec')).toBeInTheDocument()
+  })
+})
+
+describe('FeesPage — other tabs', () => {
+  it('shows overdue ageing by branch', async () => {
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /^overdue/i }))
+    const row = screen.getByText('91–180').closest('tr')
+    expect(within(row).getAllByRole('cell').map(c => c.textContent)).toEqual(['0', '1', '₹30,000', 'Call list'])
+  })
+
+  it('shows the next 30 days of instalments', async () => {
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /upcoming/i }))
+    expect(screen.getByText('21 Dec 2026')).toBeInTheDocument()
+  })
+
+  it('shows the reminder log', async () => {
+    mockLoad.mockResolvedValue(data({ reminders: [{ id: 'r1', lws_id: 'LWS-2', due_date: '2026-12-06', step: 'overdue-1', kind: 'overdue', amount: 12000, recipient_role: 'parent', mobile: '919123456702', sent_on: '2026-12-09', status: 'failed', detail: 'invalid number', created_at: '2026-12-09T04:00:00Z' }] }))
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /reminder log/i }))
+    expect(screen.getByText(/invalid number/)).toBeInTheDocument()
+  })
+})

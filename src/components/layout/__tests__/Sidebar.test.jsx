@@ -116,3 +116,21 @@ describe('Sidebar — Monthly Reports', () => {
     expect(screen.queryAllByRole('button', { name: /Settings/ })).toHaveLength(0)
   })
 })
+
+describe('Sidebar — Fees', () => {
+  beforeEach(() => { state.activePage = 'dashboard' })
+
+  it('shows Fees to the superadmin', () => {
+    state.isSuperadmin = true
+    renderAs('admin')
+    expect(screen.getAllByRole('button', { name: /fees/i }).length).toBeGreaterThan(0)
+  })
+
+  it('hides Fees from the shared admin login and from teachers', () => {
+    state.isSuperadmin = false
+    renderAs('admin')
+    expect(screen.queryByRole('button', { name: /fees/i })).toBeNull()
+    renderAs('teacher')
+    expect(screen.queryByRole('button', { name: /fees/i })).toBeNull()
+  })
+})

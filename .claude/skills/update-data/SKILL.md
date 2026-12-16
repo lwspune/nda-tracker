@@ -1,0 +1,80 @@
+---
+name: update-data
+description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), and reports today's fee reminders for the owner to send. Attendance and new-student import will be added here later.
+---
+
+# Update data
+
+Today this does fees only. Attendance and new-student import are planned for
+this routine but not built: say so in the report, do not improvise them.
+
+## Rules that do not bend
+
+- **EIS is read-only to you.** Only open pages and press **Export Data**. Never
+  click **Send Notification**, **Send Due Notification**, the per-row bells, or
+  anything in the SMS-Email menu: those message families from EIS.
+- **Sign-in:** click **Sign in** only when the browser has already filled the
+  form. Never type or read a password. If the form is empty, or EIS asks for an
+  OTP or a CAPTCHA, stop and ask the owner to sign in.
+- **No names or numbers in your output.** The import prints counts only; keep it
+  that way. Fee data is superadmin-only.
+- **Sending is the owner's step.** You import and report; the owner presses
+  Send on the Fees page (or tells you to, and you confirm the count first).
+
+## 1. Export from EIS (Claude in Chrome)
+
+1. Open `https://eisdigital.com/cloud/ezeon/dueAndOverDueReport`. If it lands on
+   the sign-in page, follow the sign-in rule above.
+2. The reports cover the branch selected on the EIS home page ("Institute
+   Branches" tiles). Both branches must be in each file: check the export's
+   Branch column holds both `APJSCH` and `LWS`. If a file holds one, the import
+   refuses it: switch branch on the home page, export again, and switch back to
+   LWS when done.
+3. **Over Due Report** tab → **Export Data** → choose **All Data** (not Search
+   Criteria: the screen view is cut to the last 365 days) → download.
+4. **EMI Report** tab → **Export Data** → **All Data** → download.
+5. The files land in `C:\Users\vilas\Downloads\` as
+   `Over Due Report List <DD MON YYYY>.xls` and `EMI Report List <DD MON YYYY>.xls`.
+   Use today's pair; a ` (1)` suffix means a second download of the same day.
+
+## 2. Import (dry run, then apply)
+
+From the nda-tracker checkout:
+
+```
+npm run fees:import -- "<Over Due file>" "<EMI file>"
+```
+
+Read the dry run before applying. Stop and tell the owner instead of applying when:
+
+- it refuses (wrong order, a branch missing, the two files from different days);
+- **Problems** is not 0 (a row whose instalments do not add up to its Amount);
+- matched instalments fell by more than a third against **Last import**
+  (the database refuses a fall of half or more unless forced);
+- **Not in the tracker** grew by more than 5 since the last import.
+
+Otherwise apply:
+
+```
+npm run fees:import -- "<Over Due file>" "<EMI file>" --apply
+```
+
+Never pass `--force` without the owner's word in chat.
+
+## 3. Report
+
+Query today's picture (counts only) and report in a few lines:
+
+- the import: report date, students, instalments, amount, not in the tracker;
+- reminders ready today: before-due and overdue counts (the Fees page shows the
+  list; sending needs both WhatsApp templates approved and their env vars
+  `WABRIDGE_FEE_BEFORE_TEMPLATE_ID` / `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID` set);
+- the call list size (over 90 days late);
+- "Attendance and new-student import: not part of this routine yet."
+
+Then the owner sends from the Fees page (nda-tracker.vercel.app → Fees).
+
+## 4. Clean up
+
+Leave the EIS exports in Downloads (they are the owner's record). Delete any
+scratch files you made.
