@@ -7,6 +7,7 @@ import { planReminders } from '../../lib/fees/reminders'
 import { toPlannerStudents, sentLogFromRows } from '../../lib/fees/feeMessage'
 import { buildFeesSummary, feeDataFreshness, formatInr, formatInrShort } from '../../lib/fees/feesView'
 import { loadFeesData, loadTemplateStatus, istToday } from '../../lib/fees/feesData'
+import { TRACKER_BRANCH_FOR_EIS } from '../../lib/eisStudentCheck'
 import RemindersToday from './RemindersToday'
 import { UpcomingTab, OverdueTab, CallListTab, ReminderLogTab } from './FeeTabs'
 
@@ -54,6 +55,7 @@ function FeesBody() {
   const [templates, setTemplates] = useState(null)
   const [tab, setTab] = useState('today')
   const [userEmail, setUserEmail] = useState(null)
+  const [branch, setBranch] = useState('all')
 
   const reload = useCallback(async () => {
     try {
@@ -76,12 +78,22 @@ function FeesBody() {
   const view = useMemo(() => {
     if (state.status !== 'ready') return null
     const { data } = state
-    const students = toPlannerStudents(data.students, data.dues)
+    const allStudents = toPlannerStudents(data.students, data.dues)
+    const branches = [...new Set(allStudents.map(s => s.branch).filter(Boolean))].sort()
+    // Filtering the planner's input, not its output, keeps tiles, tabs and the ids a Send
+    // posts in step: the server re-plans those ids, so it never sends outside the branch.
+    const inBranch = (b) => branch === 'all' || b === branch
+    const students = allStudents.filter(s => inBranch(s.branch))
     const plan = planReminders({ students, today, sent: sentLogFromRows(data.reminders) })
     const summary = buildFeesSummary({ students, today })
     const byId = new Map(data.students.map(s => [s.lws_id, s]))
-    return { plan, summary, byId, freshness: feeDataFreshness(data.lastImport?.report_date, today) }
-  }, [state, today])
+    const reminders = data.reminders.filter(r => inBranch(byId.get(r.lws_id)?.branch))
+    const unmatched = (data.lastImport?.unmatched ?? []).filter(u => inBranch(TRACKER_BRANCH_FOR_EIS[u.eis_branch]))
+    return {
+      plan, summary, byId, branches, reminders, unmatched,
+      freshness: feeDataFreshness(data.lastImport?.report_date, today),
+    }
+  }, [state, today, branch])
 
   if (state.status === 'signedOut') return <SignInElsewhere />
   if (state.status === 'loading') {
@@ -102,7 +114,7 @@ function FeesBody() {
   }
 
   const { data } = state
-  const { plan, summary, byId, freshness } = view
+  const { plan, summary, byId, branches, reminders, unmatched, freshness } = view
   const imp = data.lastImport
   const callListShown = plan.callList.length
 
@@ -110,10 +122,19 @@ function FeesBody() {
     <div>
       <PageHeader
         title="Fees"
-        sub="Both branches, from the EIS due reports. Only the superadmin can see this page."
+        sub="From the EIS due reports. Only the superadmin can see this page."
       />
 
       <FreshnessLine lastImport={imp} freshness={freshness} />
+
+      <div className="flex items-center gap-2 mb-4">
+        <label htmlFor="fees-branch" className="text-[12.5px] font-semibold text-ink-2">Branch</label>
+        <select id="fees-branch" value={branch} onChange={e => setBranch(e.target.value)}
+          className="form-input text-[13px] w-auto min-h-[44px]">
+          <option value="all">All branches</option>
+          {branches.map(b => <option key={b} value={b}>{b}</option>)}
+        </select>
+      </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <Tile label="Due in next 15 days" value={formatInrShort(summary.tiles.dueSoon.amount)}
@@ -157,10 +178,10 @@ function FeesBody() {
           <CallListTab callList={plan.callList} byId={byId} notes={data.notes} userEmail={userEmail}
             onNoteAdded={(note) => setState(s => ({ ...s, data: { ...s.data, notes: [note, ...s.data.notes] } }))} />
         )}
-        {tab === 'log' && <ReminderLogTab reminders={data.reminders} byId={byId} />}
+        {tab === 'log' && <ReminderLogTab reminders={reminders} byId={byId} />}
       </div>
 
-      <Unmatched lastImport={imp} />
+      <Unmatched rows={unmatched} />
     </div>
   )
 }
@@ -197,8 +218,7 @@ function Tile({ label, value, sub, tone = 'text-ink' }) {
   )
 }
 
-function Unmatched({ lastImport }) {
-  const rows = lastImport?.unmatched ?? []
+function Unmatched({ rows }) {
   if (!rows.length) return null
   return (
     <details className="mt-6 text-[13px]">

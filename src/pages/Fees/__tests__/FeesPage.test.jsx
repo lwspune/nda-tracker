@@ -197,3 +197,57 @@ describe('FeesPage — other tabs', () => {
     expect(screen.getByText(/invalid number/)).toBeInTheDocument()
   })
 })
+
+describe('FeesPage — branch filter', () => {
+  const pick = (branch) => fireEvent.change(screen.getByLabelText('Branch'), { target: { value: branch } })
+  const tileSub = (label) => screen.getByText(label).parentElement.textContent
+
+  it('offers every branch that has fees, and all of them by default', async () => {
+    await renderLoaded()
+    const options = within(screen.getByLabelText('Branch')).getAllByRole('option').map(o => o.textContent)
+    expect(options).toEqual(['All branches', 'APJ', 'LWS Pune'])
+    expect(screen.getByLabelText('Branch')).toHaveValue('all')
+  })
+
+  it("shows only the chosen branch's reminders, and sends only those", async () => {
+    mockLoad.mockResolvedValue(data({
+      students: [...data().students, student(4)],
+      dues: [...data().dues, { lws_id: 'LWS-4', due_date: '2026-12-06', amount: 8000 }],
+    }))
+    await renderLoaded()
+    expect(screen.getByRole('button', { name: 'Send 2 overdue reminders' })).toBeInTheDocument()
+    pick('APJ')
+    expect(screen.getByRole('tab', { name: /reminders today \(2\)/i })).toBeInTheDocument()
+    expect(screen.queryByText('Student 2')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Send 1 overdue reminder' }))
+    fireEvent.click(screen.getByRole('button', { name: /yes, send/i }))
+    await waitFor(() => expect(mockSend).toHaveBeenCalledWith(mockClient, { which: 'overdue', lwsIds: ['LWS-4'] }))
+  })
+
+  it('totals the tiles for the chosen branch', async () => {
+    await renderLoaded()
+    expect(tileSub('Due in next 15 days')).toMatch(/1 students?/)
+    pick('LWS Pune')
+    expect(tileSub('Due in next 15 days')).toMatch(/0 students/)
+    expect(tileSub('Overdue up to 90 days')).toMatch(/1 students?/)
+  })
+
+  it('filters the call list and the reminder log', async () => {
+    mockLoad.mockResolvedValue(data({ reminders: [{ id: 'r1', lws_id: 'LWS-2', due_date: '2026-12-06', step: 'overdue-1', kind: 'overdue', amount: 12000, recipient_role: 'parent', mobile: '919123456702', sent_on: '2026-12-09', status: 'failed', detail: 'invalid number', created_at: '2026-12-09T04:00:00Z' }] }))
+    await renderLoaded()
+    pick('LWS Pune')
+    fireEvent.click(screen.getByRole('tab', { name: /call list/i }))
+    expect(screen.queryByText('Student 3')).toBeNull()
+    pick('APJ')
+    fireEvent.click(screen.getByRole('tab', { name: /reminder log/i }))
+    expect(screen.queryByText(/invalid number/)).toBeNull()
+  })
+
+  it('filters the EIS students the tracker does not hold by their EIS branch', async () => {
+    await renderLoaded()
+    pick('APJ')
+    expect(screen.queryByText(/EIS student not in the tracker/i)).toBeNull()
+    pick('LWS Pune')
+    expect(screen.getByText(/1 EIS student not in the tracker/i)).toBeInTheDocument()
+  })
+})
