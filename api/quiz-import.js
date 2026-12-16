@@ -4,6 +4,8 @@ import { buildQuizRow } from '../src/store/slices/quizSupabase.js'
 import { isTeacherUser } from './_authRole.js'
 import { bearerFrom, getUserOrNull } from './_auth.js'
 import { readEnvLocal } from './_env.js'
+import { familyNumbers } from './_families.js'
+import { createHash, timingSafeEqual } from 'crypto'
 
 // Cross-app quiz import. PYQ Vault (question-bank) harvests Level-1 recall MCQs
 // from the /notes content and POSTs them here as a quiz. Shared-secret auth, same
@@ -38,6 +40,14 @@ export default async function handler(req, res) {
   // Folded into this file for the same reason as above: 12/12 Hobby functions.
   if ((req.body || {}).kind === 'paper') {
     await handlePaperPush(req, res, env)
+    return
+  }
+
+  // ── OUTBOUND: current families' numbers TO GoPost (the marketing app) ─────
+  // Its own secret, GOPOST_FAMILIES_SECRET, so neither PYQ Vault secret can read
+  // students' numbers. Folded in here for the same 12/12 reason.
+  if ((req.body || {}).kind === 'families') {
+    await handleFamilies(req, res, env)
     return
   }
 
@@ -316,4 +326,57 @@ async function handlePaperPush(req, res, env) {
       ? 'Updated an existing draft — its date, batch and marking were preserved.'
       : undefined,
   })
+}
+
+// ── GoPost: current families' numbers ──────────────────────────────────────
+// GoPost (the marketing app) reads this every hour so students and parents who
+// write to the attendance WhatsApp number get "please call the office" and are
+// never counted as leads. Only numbers leave, marked student or parent; who is
+// current is the WhatsApp send gate (_families.js). Fails closed: a read error
+// answers 500, never a partial list (GoPost would drop the rest).
+const STUDENT_PAGE = 1000 // Supabase answers at most 1,000 rows per request
+
+// Constant-time compare of the bearer token with the secret (hashed first, so
+// lengths match).
+function sameSecret(token, secret) {
+  const h = (s) => createHash('sha256').update(String(s)).digest()
+  return Boolean(token) && timingSafeEqual(h(token), h(secret))
+}
+
+async function handleFamilies(req, res, env) {
+  const secret = env.GOPOST_FAMILIES_SECRET || process.env.GOPOST_FAMILIES_SECRET || ''
+  if (!secret) {
+    res.status(500).json({ ok: false, error: 'The families feed is not configured — set GOPOST_FAMILIES_SECRET.' })
+    return
+  }
+  if (!sameSecret(bearerFrom(req), secret)) {
+    res.status(401).json({ ok: false, error: 'Unauthorized' })
+    return
+  }
+
+  const url = env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !serviceKey) {
+    res.status(500).json({ ok: false, error: 'Supabase is not configured on the server' })
+    return
+  }
+  const supabase = createClient(url, serviceKey)
+
+  const rows = []
+  for (let from = 0; ; from += STUDENT_PAGE) {
+    const { data, error } = await supabase
+      .from('students')
+      .select('mobile, parent_mobiles, account_status')
+      .order('lws_id')
+      .range(from, from + STUDENT_PAGE - 1)
+    if (error) {
+      console.error('families feed: reading students failed', error.message)
+      res.status(500).json({ ok: false, error: 'Could not read the students' })
+      return
+    }
+    rows.push(...(data || []))
+    if (!data || data.length < STUDENT_PAGE) break
+  }
+
+  res.status(200).json({ ok: true, ...familyNumbers(rows) })
 }
