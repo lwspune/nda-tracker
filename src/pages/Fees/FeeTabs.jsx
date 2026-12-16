@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { Alert } from '../../components/ui'
 import { fmtDate, fmtTimestamp } from '../../lib/dates'
-import { AGE_BUCKETS, describeReminder, formatInr, maskMobile } from '../../lib/fees/feesView'
+import { AGE_BUCKETS, describeReminder, formatInr, maskMobile, addedByOf } from '../../lib/fees/feesView'
 import { addCallNote } from '../../lib/fees/feesData'
 
 const TH = 'py-2 px-3 font-semibold'
@@ -29,12 +29,13 @@ const nameOf = (byId, id) => byId.get(id)?.canonical_name ?? id
 export function UpcomingTab({ rows, byId }) {
   if (!rows.length) return <p className="text-[13px] text-ink-2">No instalments fall due in the next 30 days.</p>
   return (
-    <Table head={['Due', 'Student', 'Branch', 'Amount', 'In']}>
+    <Table head={['Due', 'Student', 'Branch', 'Added by', 'Amount', 'In']}>
       {rows.map(r => (
         <tr key={`${r.lwsId}|${r.dueDate}`} className="border-t border-border">
           <td className={TD}>{fmtDate(r.dueDate)}</td>
           <td className={`${TD} font-semibold`}>{nameOf(byId, r.lwsId)}</td>
           <td className={TD}>{byId.get(r.lwsId)?.branch}</td>
+          <td className={TD}>{addedByOf(byId, r.lwsId)}</td>
           <td className={TD}>{formatInr(r.amount)}</td>
           <td className={TD}>{r.days === 0 ? 'today' : `${r.days} day${r.days === 1 ? '' : 's'}`}</td>
         </tr>
@@ -79,11 +80,12 @@ export function OverdueTab({ ageing, overdue, byId }) {
 
       <section aria-label="Every overdue student">
         <h2 className="text-[15px] font-bold mb-2">Every overdue student ({overdue.length})</h2>
-        <Table head={['Student', 'Branch', 'Days late', 'Instalments late', 'Owed overdue']}>
+        <Table head={['Student', 'Branch', 'Added by', 'Days late', 'Instalments late', 'Owed overdue']}>
           {overdue.map(o => (
             <tr key={o.lwsId} className="border-t border-border">
               <td className={`${TD} font-semibold`}>{nameOf(byId, o.lwsId)}</td>
               <td className={TD}>{byId.get(o.lwsId)?.branch}</td>
+              <td className={TD}>{addedByOf(byId, o.lwsId)}</td>
               <td className={TD}>{o.daysLate}</td>
               <td className={TD}>{o.instalments}</td>
               <td className={TD}>{formatInr(o.amount)}</td>
@@ -132,7 +134,7 @@ export function CallListTab({ callList, byId, notes, userEmail, onNoteAdded }) {
         Hide blocked / quit ({blockedCount})
       </label>
       {error && <Alert type="error">{error}</Alert>}
-      <Table head={['Student', 'Branch', 'Days late', 'Owed overdue', 'Last note', 'Action']}>
+      <Table head={['Student', 'Branch', 'Added by', 'Days late', 'Owed overdue', 'Last note', 'Action']}>
         {rows.map(c => {
           const name = nameOf(byId, c.lwsId)
           const note = lastNote.get(c.lwsId)
@@ -145,6 +147,7 @@ export function CallListTab({ callList, byId, notes, userEmail, onNoteAdded }) {
                 </div>
               </td>
               <td className={TD}>{byId.get(c.lwsId)?.branch}</td>
+              <td className={TD}>{addedByOf(byId, c.lwsId)}</td>
               <td className={TD}>{c.daysLate}</td>
               <td className={TD}>{formatInr(c.amount)}</td>
               <td className={TD}>
@@ -190,13 +193,14 @@ const STATUS = { sent: 'Sent', sending: 'Sending', failed: 'Failed' }
 export function ReminderLogTab({ reminders, byId }) {
   if (!reminders.length) return <p className="text-[13px] text-ink-2">No reminders sent yet.</p>
   return (
-    <Table head={['Sent', 'Student', 'Reminder', 'For', 'To', 'Status']}>
+    <Table head={['Sent', 'Student', 'Added by', 'Reminder', 'For', 'To', 'Status']}>
       {reminders.map(r => {
         const n = Number(String(r.step).split('-')[1])
         return (
           <tr key={r.id} className="border-t border-border">
             <td className={TD}>{fmtTimestamp(r.created_at)}</td>
             <td className={`${TD} font-semibold`}>{nameOf(byId, r.lws_id)}</td>
+            <td className={TD}>{addedByOf(byId, r.lws_id)}</td>
             <td className={TD}>{describeReminder({ kind: r.kind, step: r.step, days: n })}</td>
             <td className={TD}>{fmtDate(r.due_date)} · {formatInr(r.amount)}</td>
             <td className={TD}>{r.recipient_role === 'parent' ? 'Parent' : 'Student'} {maskMobile(r.mobile)}</td>

@@ -133,6 +133,18 @@ describe('Sidebar — Fees', () => {
     renderAs('teacher')
     expect(screen.queryByRole('button', { name: /fees/i })).toBeNull()
   })
+
+  it('shows Fees to a teacher who holds the fee collection permission', () => {
+    state.isSuperadmin = false
+    renderAs('teacher', { grants: ['fees'] })
+    expect(screen.getAllByRole('button', { name: /fees/i }).length).toBeGreaterThan(0)
+  })
+
+  it('the permission does not open Fees to the shared admin login', () => {
+    state.isSuperadmin = false
+    renderAs('admin', { grants: ['fees'] })
+    expect(screen.queryByRole('button', { name: /fees/i })).toBeNull()
+  })
 })
 
 // Teachers is superadmin's list of every teacher; My Page is a teacher's own

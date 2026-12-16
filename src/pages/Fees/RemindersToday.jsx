@@ -6,7 +6,7 @@ import FlowOffNote from '../../components/ui/FlowOffNote'
 import { fmtDate } from '../../lib/dates'
 import { isFlowEnabled, getFlow } from '../../lib/whatsappFlows'
 import { FEE_SEND_GROUP } from '../../lib/fees/feeMessage'
-import { describeReminder, formatInr, maskMobile } from '../../lib/fees/feesView'
+import { describeReminder, formatInr, maskMobile, addedByOf } from '../../lib/fees/feesView'
 import { sendFeeGroup } from '../../lib/fees/feesData'
 
 const SECTIONS = [
@@ -23,7 +23,8 @@ const REASONS = {
 
 // The preview and the send use the same planReminders(): the server re-plans
 // from the database and sends only what this list shows, for the ids posted.
-export default function RemindersToday({ plan, byId, freshness, templates, onSent }) {
+// canSend=false (fee collection staff): the list only, no send or test controls.
+export default function RemindersToday({ plan, byId, freshness, templates, onSent, canSend = true }) {
   const skipped = Object.entries(plan.skipped.reduce((a, s) => {
     (a[s.reason] ??= []).push(s.lwsId)
     return a
@@ -33,7 +34,7 @@ export default function RemindersToday({ plan, byId, freshness, templates, onSen
     <div className="flex flex-col gap-6">
       {SECTIONS.map(sec => (
         <Section key={sec.which} sec={sec} rows={plan.send.filter(r => r.kind === sec.which)}
-          byId={byId} freshness={freshness} templates={templates} onSent={onSent} />
+          byId={byId} freshness={freshness} templates={templates} onSent={onSent} canSend={canSend} />
       ))}
 
       {skipped.length > 0 && (
@@ -55,7 +56,7 @@ export default function RemindersToday({ plan, byId, freshness, templates, onSen
   )
 }
 
-function Section({ sec, rows, byId, freshness, templates, onSent }) {
+function Section({ sec, rows, byId, freshness, templates, onSent, canSend }) {
   const flowOn = useStore(s => isFlowEnabled(s.whatsappFlows, sec.flow))
   const [confirming, setConfirming] = useState(false)
   const [progress, setProgress] = useState(null)
@@ -105,7 +106,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
     <section aria-label={sec.title} className="card">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <h2 className="text-[15px] font-bold">{sec.title} ({n})</h2>
-        {n > 0 && !confirming && (
+        {canSend && n > 0 && !confirming && (
           <button type="button" className="btn btn-primary text-[13px] min-h-[44px] px-4"
             disabled={sendBlocked} onClick={() => setConfirming(true)}>
             {label}
@@ -120,7 +121,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
         )}
       </div>
 
-      <div className="flex flex-col gap-1 mb-3">
+      {canSend && <div className="flex flex-col gap-1 mb-3">
         {!flowOn && <FlowOffNote flow={sec.flow} />}
         {templateMissing && (
           <span className="text-[12px] text-ink-2">
@@ -128,7 +129,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
           </span>
         )}
         {progress && <span className="text-[12px] text-ink-2" role="status">Sending {progress.done} of {progress.total}…</span>}
-      </div>
+      </div>}
 
       {result && <SendResult result={result} />}
 
@@ -141,6 +142,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
               <thead>
                 <tr className="text-left text-ink-2 text-[12px] bg-surface-2">
                   <th className="py-2 px-3">Student</th><th className="py-2 px-3">Branch</th>
+                  <th className="py-2 px-3">Added by</th>
                   <th className="py-2 px-3">Reminder</th><th className="py-2 px-3">Instalment</th>
                   <th className="py-2 px-3">Amount</th><th className="py-2 px-3">Sent to</th>
                 </tr>
@@ -152,6 +154,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
                     <tr key={r.lwsId} className="border-t border-border">
                       <td className="py-2 px-3 font-semibold">{st?.canonical_name ?? r.lwsId}</td>
                       <td className="py-2 px-3">{st?.branch}</td>
+                      <td className="py-2 px-3">{addedByOf(byId, r.lwsId)}</td>
                       <td className="py-2 px-3">{describeReminder(r)}</td>
                       <td className="py-2 px-3">{r.kind === 'before' ? 'Due' : 'Was due'} {fmtDate(r.dueDate)}</td>
                       <td className="py-2 px-3">{formatInr(r.amount)}</td>
@@ -165,7 +168,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
             </table>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2 mt-4">
+          {canSend && <div className="flex flex-wrap items-end gap-2 mt-4">
             <label className="flex flex-col gap-1 text-[12px] text-ink-2">
               Test number
               <input type="tel" inputMode="numeric" value={testNumber} onChange={e => setTestNumber(e.target.value)}
@@ -177,7 +180,7 @@ function Section({ sec, rows, byId, freshness, templates, onSent }) {
               Send test of the first
             </button>
             <span className="text-[12px] text-ink-2">Goes only to this number and is not logged.</span>
-          </div>
+          </div>}
         </>
       )}
     </section>

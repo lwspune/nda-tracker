@@ -1,32 +1,39 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import useStore from '../../store/useStore'
 import { supabase } from '../../lib/supabase'
-import { PageHeader, Alert, Spinner } from '../../components/ui'
+import { PageHeader, Alert, Spinner, CopyLinkBar } from '../../components/ui'
 import { fmtDate } from '../../lib/dates'
 import { planReminders } from '../../lib/fees/reminders'
 import { toPlannerStudents, sentLogFromRows } from '../../lib/fees/feeMessage'
-import { buildFeesSummary, feeDataFreshness, formatInr, formatInrShort } from '../../lib/fees/feesView'
+import {
+  buildFeesSummary, feeDataFreshness, formatInr, formatInrShort,
+  addedByOptions, matchesAddedBy, defaultAddedBy, ADDED_BY_ALL, ADDED_BY_NONE,
+} from '../../lib/fees/feesView'
 import { loadFeesData, loadTemplateStatus, istToday } from '../../lib/fees/feesData'
 import { TRACKER_BRANCH_FOR_EIS } from '../../lib/eisStudentCheck'
+import { buildCaptureUrl, FEES_PATH } from '../../lib/routing'
 import RemindersToday from './RemindersToday'
 import { UpcomingTab, OverdueTab, CallListTab, ReminderLogTab } from './FeeTabs'
 
-// Superadmin-only. Fee data is held in this page's own state and never put in
-// the store: the store is persisted into faculty_state, which teachers can read.
-// The database (RLS on every fee table) is the boundary; this gate is the
-// courtesy that keeps everyone else from seeing an empty page.
-export default function FeesPage() {
+// The superadmin, and the fee-collection staff: `staff` = { name } is passed by
+// TeacherPortal for a teacher holding the "Fee collection" permission. Staff see
+// everything and add call notes, but never send. Fee data is held in this page's
+// own state and never put in the store: the store is persisted into
+// faculty_state, which every teacher can read. The database (RLS on every fee
+// table, is_fee_staff()) is the boundary; this gate is the courtesy that keeps
+// everyone else from seeing an empty page.
+export default function FeesPage({ staff = null }) {
   const isSuperadmin = useStore(s => s.isSuperadmin)
-  if (!isSuperadmin) {
+  if (!isSuperadmin && !staff) {
     return (
       <div>
         <PageHeader title="Fees" />
-        <Alert type="info">Only the superadmin can see fees.</Alert>
+        <Alert type="info">Only the superadmin and the fee collection staff can see fees.</Alert>
       </div>
     )
   }
   if (!supabase) return <SignInElsewhere />
-  return <FeesBody />
+  return <FeesBody staff={isSuperadmin ? null : staff} />
 }
 
 function SignInElsewhere() {
@@ -49,13 +56,16 @@ const TABS = [
   { id: 'log', label: 'Reminder log' },
 ]
 
-function FeesBody() {
+function FeesBody({ staff }) {
+  const canSend = !staff
   const today = istToday()
   const [state, setState] = useState({ status: 'loading' })
   const [templates, setTemplates] = useState(null)
   const [tab, setTab] = useState('today')
   const [userEmail, setUserEmail] = useState(null)
   const [branch, setBranch] = useState('all')
+  // null until the data arrives: staff then open on their own name.
+  const [addedByChoice, setAddedByChoice] = useState(null)
 
   const reload = useCallback(async () => {
     try {
@@ -72,28 +82,38 @@ function FeesBody() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- load on mount
     reload()
-    loadTemplateStatus(supabase).then(setTemplates).catch(() => setTemplates(null))
-  }, [reload])
+    // The WhatsApp setup is the sender's business; the endpoint refuses teachers.
+    if (canSend) loadTemplateStatus(supabase).then(setTemplates).catch(() => setTemplates(null))
+  }, [reload, canSend])
 
   const view = useMemo(() => {
     if (state.status !== 'ready') return null
     const { data } = state
     const allStudents = toPlannerStudents(data.students, data.dues)
+    const byId = new Map(data.students.map(s => [s.lws_id, s]))
     const branches = [...new Set(allStudents.map(s => s.branch).filter(Boolean))].sort()
+    // Offered from the students who owe something, so every name leads somewhere.
+    const addedBy = addedByOptions(allStudents.map(s => byId.get(s.lwsId)))
+    const who = addedByChoice ?? defaultAddedBy(addedBy, staff?.name)
     // Filtering the planner's input, not its output, keeps tiles, tabs and the ids a Send
-    // posts in step: the server re-plans those ids, so it never sends outside the branch.
+    // posts in step: the server re-plans those ids, so it never sends outside the filter.
     const inBranch = (b) => branch === 'all' || b === branch
-    const students = allStudents.filter(s => inBranch(s.branch))
+    const inView = (id) => {
+      const s = byId.get(id)
+      return inBranch(s?.branch) && matchesAddedBy(who, s?.added_by)
+    }
+    const students = allStudents.filter(s => inView(s.lwsId))
     const plan = planReminders({ students, today, sent: sentLogFromRows(data.reminders) })
     const summary = buildFeesSummary({ students, today })
-    const byId = new Map(data.students.map(s => [s.lws_id, s]))
-    const reminders = data.reminders.filter(r => inBranch(byId.get(r.lws_id)?.branch))
-    const unmatched = (data.lastImport?.unmatched ?? []).filter(u => inBranch(TRACKER_BRANCH_FOR_EIS[u.eis_branch]))
+    const reminders = data.reminders.filter(r => inView(r.lws_id))
+    // EIS students the tracker does not hold were added by nobody here.
+    const unmatched = who !== ADDED_BY_ALL ? [] : (data.lastImport?.unmatched ?? [])
+      .filter(u => inBranch(TRACKER_BRANCH_FOR_EIS[u.eis_branch]))
     return {
-      plan, summary, byId, branches, reminders, unmatched,
+      plan, summary, byId, branches, addedBy, who, reminders, unmatched,
       freshness: feeDataFreshness(data.lastImport?.report_date, today),
     }
-  }, [state, today, branch])
+  }, [state, today, branch, addedByChoice, staff])
 
   if (state.status === 'signedOut') return <SignInElsewhere />
   if (state.status === 'loading') {
@@ -114,7 +134,7 @@ function FeesBody() {
   }
 
   const { data } = state
-  const { plan, summary, byId, branches, reminders, unmatched, freshness } = view
+  const { plan, summary, byId, branches, addedBy, who, reminders, unmatched, freshness } = view
   const imp = data.lastImport
   const callListShown = plan.callList.length
 
@@ -122,17 +142,34 @@ function FeesBody() {
     <div>
       <PageHeader
         title="Fees"
-        sub="From the EIS due reports. Only the superadmin can see this page."
+        sub={staff
+          ? 'From the EIS due reports. Call the families on your list and note what was agreed.'
+          : 'From the EIS due reports. Only the superadmin and the fee collection staff can see this page.'}
       />
 
-      <FreshnessLine lastImport={imp} freshness={freshness} />
+      {canSend && (
+        <CopyLinkBar
+          label="Fee collection link"
+          url={buildCaptureUrl(FEES_PATH, window.location.origin, import.meta.env.BASE_URL)}
+          hint="For staff with Fee collection switched on in Settings → Teachers. They sign in with their own login."
+        />
+      )}
 
-      <div className="flex items-center gap-2 mb-4">
+      <FreshnessLine lastImport={imp} freshness={freshness} canSend={canSend} />
+
+      <div className="flex flex-wrap items-center gap-2 mb-4">
         <label htmlFor="fees-branch" className="text-[12.5px] font-semibold text-ink-2">Branch</label>
         <select id="fees-branch" value={branch} onChange={e => setBranch(e.target.value)}
           className="form-input text-[13px] w-auto min-h-[44px]">
           <option value="all">All branches</option>
           {branches.map(b => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <label htmlFor="fees-added-by" className="text-[12.5px] font-semibold text-ink-2 sm:ml-3">Added by</label>
+        <select id="fees-added-by" value={who} onChange={e => setAddedByChoice(e.target.value)}
+          className="form-input text-[13px] w-auto min-h-[44px]">
+          <option value={ADDED_BY_ALL}>Added by: anyone</option>
+          {addedBy.names.map(n => <option key={n} value={n}>{n}</option>)}
+          {addedBy.hasBlank && <option value={ADDED_BY_NONE}>Not recorded</option>}
         </select>
       </div>
 
@@ -170,7 +207,8 @@ function FeesBody() {
 
       <div role="tabpanel" id={`fees-panel-${tab}`} aria-labelledby={`fees-tab-${tab}`}>
         {tab === 'today' && (
-          <RemindersToday plan={plan} byId={byId} freshness={freshness} templates={templates} onSent={reload} />
+          <RemindersToday plan={plan} byId={byId} freshness={freshness} templates={templates} onSent={reload}
+            canSend={canSend} />
         )}
         {tab === 'upcoming' && <UpcomingTab rows={summary.upcoming} byId={byId} />}
         {tab === 'overdue' && <OverdueTab ageing={summary.ageing} overdue={summary.overdue} byId={byId} />}
@@ -186,7 +224,7 @@ function FeesBody() {
   )
 }
 
-function FreshnessLine({ lastImport, freshness }) {
+function FreshnessLine({ lastImport, freshness, canSend }) {
   if (!lastImport) {
     return <div className="mb-4"><Alert type="warning">No fee data imported yet. Type "update data" to Claude to import today's EIS reports.</Alert></div>
   }
@@ -196,7 +234,7 @@ function FreshnessLine({ lastImport, freshness }) {
       <div className="mb-4">
         <Alert type="warning">
           The fee data is from the EIS reports of {fmtDate(lastImport.report_date)}, {when}. Payments made since are
-          not in it, so sending is off. Type "update data" to Claude to refresh it.
+          not in it{canSend ? ', so sending is off. Type "update data" to Claude to refresh it.' : '. Check with the office before calling.'}
         </Alert>
       </div>
     )

@@ -38,7 +38,7 @@ export async function loadFeesData(client, today) {
   const [dues, students, reminders, notes] = await Promise.all([
     readAll(() => client.from('fee_dues').select('lws_id, due_date, amount').order('id')),
     readAll(() => client.from('students')
-      .select('lws_id, canonical_name, branch, account_status, mobile, parent_mobiles').order('lws_id')),
+      .select('lws_id, canonical_name, branch, account_status, mobile, parent_mobiles, added_by').order('lws_id')),
     readAll(() => client.from('fee_reminders')
       .select('id, lws_id, due_date, step, kind, amount, recipient_role, mobile, sent_on, status, detail, created_at')
       .gte('due_date', isoMinusDays(today, 120))

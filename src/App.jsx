@@ -33,8 +33,8 @@ import AttendancePage from './pages/Attendance'
 import SchoolAttendancePage from './pages/SchoolAttendance'
 import ScanSheetsPage from './pages/ScanSheets'
 import HostelAttendancePage from './pages/HostelAttendance'
-import { isSchoolAttendancePath, isHostelAttendancePath, isScanPath, scanExamIdFromSearch } from './lib/routing'
-import { hasHostelAccess } from './lib/teacherDay'
+import { isSchoolAttendancePath, isHostelAttendancePath, isScanPath, scanExamIdFromSearch, isFeesPath } from './lib/routing'
+import { hasHostelAccess, findTeacherByEmail } from './lib/teacherDay'
 import { hasPermission, STAFF_PERMISSIONS } from './lib/staffPermissions'
 
 export default function App() {
@@ -266,6 +266,9 @@ function OnlineAdminPortal({ session, onLogout }) {
   // printed identity-free on purpose. That is what makes the link worth sending
   // to the phone rather than just telling someone to open /scan.
   useEffect(() => {
+    // /fees: the link the superadmin hands the fee collection staff, opened here
+    // by the superadmin themself. The page gates itself for anyone else.
+    if (isFeesPath(window.location.pathname, import.meta.env.BASE_URL)) { setActivePage('fees'); return }
     if (!isScanPath(window.location.pathname, import.meta.env.BASE_URL)) return
     const examId = scanExamIdFromSearch(window.location.search)
     if (examId) setScanExam(examId)
@@ -340,6 +343,10 @@ export function TeacherPortal({ session, onLogout }) {
   const resultsAccess = grants.includes('results')
   // "Lecture log & homework": Attendance shows those two tabs, capture only.
   const attendanceLogsAccess = grants.includes('attendanceLogs')
+  // "Fee collection": the superadmin's Fees page, opened on their own students
+  // (by the name on their teacher record). RLS (is_fee_staff) is the boundary.
+  const feesAccess = grants.includes('fees')
+  const teacherName = findTeacherByEmail(teachers, session?.user?.email)?.name ?? null
 
   useEffect(() => {
     async function loadAll() {
@@ -358,7 +365,10 @@ export function TeacherPortal({ session, onLogout }) {
       await loadQuizzesFromSupabase()
       // Filing today's periods is the job a teacher opens this for — land there,
       // not on the Dashboard. Set once on mount so later navigation sticks.
-      setActivePage('schoolAttendance')
+      // The /fees link lands fee collection staff on Fees instead.
+      const feesLink = isFeesPath(window.location.pathname, import.meta.env.BASE_URL)
+        && hasPermission(data?.timetableTeachers, session?.user?.email, 'fees')
+      setActivePage(feesLink ? 'fees' : 'schoolAttendance')
       setLoaded(true)
     }
     loadAll()
@@ -384,6 +394,7 @@ export function TeacherPortal({ session, onLogout }) {
     // Absent from the map without the permission, so a stale activePage falls
     // back to the Dashboard instead of reaching the page.
     ...(reportsAccess && { monthlyReports: <MonthlyReportsPage /> }),
+    ...(feesAccess && { fees: <FeesPage staff={{ name: teacherName }} /> }),
   }
 
   if (!loaded) {

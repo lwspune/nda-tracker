@@ -30,7 +30,11 @@ const student = (n, over = {}) => ({
 function data(over = {}) {
   return {
     lastImport: { report_date: '2026-12-16', imported_at: '2026-12-16T04:00:00Z', unmatched: [{ reg_no: '999', eis_branch: 'LWS', amount: 4000, oldest_due: '2026-01-01' }], problems: [] },
-    students: [student(1), student(2, { branch: 'LWS Pune' }), student(3)],
+    students: [
+      student(1, { added_by: 'Ravi Nagpurkar' }),
+      student(2, { branch: 'LWS Pune', added_by: 'Chaitanya Takale' }),
+      student(3, { added_by: 'Ravi Nagpurkar' }),
+    ],
     dues: [
       { lws_id: 'LWS-1', due_date: '2026-12-21', amount: 25000 },
       { lws_id: 'LWS-2', due_date: '2026-12-06', amount: 12000 },
@@ -57,7 +61,7 @@ async function renderLoaded() {
 }
 
 describe('FeesPage — who may see it', () => {
-  it('shows nothing of the fees to anyone but the superadmin', () => {
+  it('shows nothing of the fees to anyone but the superadmin or fee staff', () => {
     mockStore.isSuperadmin = false
     render(<FeesPage />)
     expect(screen.getByText(/only the superadmin/i)).toBeInTheDocument()
@@ -249,5 +253,108 @@ describe('FeesPage — branch filter', () => {
     expect(screen.queryByText(/EIS student not in the tracker/i)).toBeNull()
     pick('LWS Pune')
     expect(screen.getByText(/1 EIS student not in the tracker/i)).toBeInTheDocument()
+  })
+})
+
+describe('FeesPage — Added by', () => {
+  const pickAddedBy = (v) => fireEvent.change(screen.getByLabelText('Added by'), { target: { value: v } })
+
+  it('shows who added each student on every list', async () => {
+    mockLoad.mockResolvedValue(data({ reminders: [{ id: 'r1', lws_id: 'LWS-2', due_date: '2026-12-06', step: 'overdue-1', kind: 'overdue', amount: 12000, recipient_role: 'parent', mobile: '919123456702', sent_on: '2026-12-09', status: 'sent', created_at: '2026-12-09T04:00:00Z' }] }))
+    await renderLoaded()
+    const before = screen.getByRole('region', { name: /before the due date/i })
+    expect(within(before).getByRole('columnheader', { name: 'Added by' })).toBeInTheDocument()
+    expect(within(screen.getByText('Student 1').closest('tr')).getByText('Ravi Nagpurkar')).toBeInTheDocument()
+    for (const [tabName, who, added] of [
+      [/upcoming/i, 'Student 1', 'Ravi Nagpurkar'],
+      [/^overdue/i, 'Student 2', 'Chaitanya Takale'],
+      [/call list/i, 'Student 3', 'Ravi Nagpurkar'],
+      [/reminder log/i, 'Student 2', 'Chaitanya Takale'],
+    ]) {
+      fireEvent.click(screen.getByRole('tab', { name: tabName }))
+      expect(within(screen.getByText(who).closest('tr')).getByText(added)).toBeInTheDocument()
+    }
+  })
+
+  it('offers each name, everyone by default for the superadmin', async () => {
+    await renderLoaded()
+    const options = within(screen.getByLabelText('Added by')).getAllByRole('option').map(o => o.textContent)
+    expect(options).toEqual(['Added by: anyone', 'Chaitanya Takale', 'Ravi Nagpurkar'])
+    expect(screen.getByLabelText('Added by')).toHaveValue('all')
+  })
+
+  it("filters reminders, tiles and lists to one person's students", async () => {
+    await renderLoaded()
+    pickAddedBy('Chaitanya Takale')
+    expect(screen.queryByText('Student 1')).toBeNull()
+    expect(screen.getByText('Student 2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /call list/i }))
+    expect(screen.queryByText('Student 3')).toBeNull()
+  })
+
+  it('hides the EIS students not in the tracker unless everyone is shown (nobody added them here)', async () => {
+    await renderLoaded()
+    pickAddedBy('Ravi Nagpurkar')
+    expect(screen.queryByText(/EIS student not in the tracker/i)).toBeNull()
+  })
+})
+
+describe('FeesPage — fee collection staff', () => {
+  const STAFF = { name: 'Ravi Nagpurkar' }
+  beforeEach(() => {
+    mockStore.isSuperadmin = false
+    mockClient = { auth: { getSession: () => Promise.resolve({ data: { session: { user: { email: 'ravi@example.com' } } } }) } }
+  })
+
+  async function renderStaff() {
+    render(<FeesPage staff={STAFF} />)
+    await screen.findByRole('tab', { name: /reminders today/i })
+  }
+
+  it('opens for a teacher with the fee collection permission', async () => {
+    await renderStaff()
+    expect(mockLoad).toHaveBeenCalled()
+    expect(screen.queryByText(/only the superadmin/i)).toBeNull()
+  })
+
+  it('opens on their own students, and can show everyone', async () => {
+    await renderStaff()
+    expect(screen.getByLabelText('Added by')).toHaveValue('Ravi Nagpurkar')
+    expect(screen.getByText('Student 1')).toBeInTheDocument()
+    expect(screen.queryByText('Student 2')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Added by'), { target: { value: 'all' } })
+    expect(screen.getByText('Student 2')).toBeInTheDocument()
+  })
+
+  it('cannot send reminders, not even a test, and never asks for the WhatsApp setup', async () => {
+    await renderStaff()
+    fireEvent.change(screen.getByLabelText('Added by'), { target: { value: 'all' } })
+    expect(screen.queryByRole('button', { name: /^send/i })).toBeNull()
+    expect(screen.queryByLabelText(/test number/i)).toBeNull()
+    expect(mockStatus).not.toHaveBeenCalled()
+    expect(screen.getByText('5 days before')).toBeInTheDocument()
+  })
+
+  it('can add a call note, in their own name', async () => {
+    mockAddNote.mockResolvedValue({ id: 'n1', lws_id: 'LWS-3', note: 'Pays Friday', created_by: 'ravi@example.com', created_at: '2026-12-16T05:00:00Z' })
+    await renderStaff()
+    fireEvent.click(screen.getByRole('tab', { name: /call list/i }))
+    fireEvent.click(screen.getByRole('button', { name: /add call note for student 3/i }))
+    fireEvent.change(screen.getByLabelText(/call note for student 3/i), { target: { value: 'Pays Friday' } })
+    fireEvent.click(screen.getByRole('button', { name: /save note/i }))
+    await waitFor(() => expect(mockAddNote).toHaveBeenCalledWith(mockClient, 'LWS-3', 'Pays Friday', 'ravi@example.com'))
+  })
+
+  it('does not show the link to share; the superadmin does', async () => {
+    await renderStaff()
+    expect(screen.queryByText(/nda-tracker|\/fees$/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /copy/i })).toBeNull()
+  })
+})
+
+describe('FeesPage — link for the fee collection staff', () => {
+  it('shows the superadmin a copyable /fees link', async () => {
+    await renderLoaded()
+    expect(screen.getByText(/\/fees$/)).toBeInTheDocument()
   })
 })

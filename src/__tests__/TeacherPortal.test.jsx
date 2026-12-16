@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
 const state = {
@@ -29,6 +29,9 @@ vi.mock('../pages/Exams', () => ({
   default: ({ canUploadResults }) => <div data-testid="exams" data-can-upload={String(!!canUploadResults)} />,
 }))
 vi.mock('../components/upload/UploadModal', () => ({ default: () => <div data-testid="upload-modal" /> }))
+vi.mock('../pages/Fees', () => ({
+  default: ({ staff }) => <div data-testid="fees" data-staff={staff?.name ?? ''} />,
+}))
 vi.mock('../pages/Teachers', () => ({
   default: ({ email }) => <div data-testid="teachers-page" data-email={email ?? ''} />,
 }))
@@ -117,5 +120,50 @@ describe('TeacherPortal — My Page', () => {
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
     expect(screen.queryByTestId('teachers-page')).not.toBeInTheDocument()
+  })
+})
+
+// "Fee collection" (Settings → Teachers) opens the superadmin's Fees page to the
+// people who collect fees. The database is the boundary (is_fee_staff()); this
+// is whether the page is in their map at all.
+describe('TeacherPortal — Fee collection permission', () => {
+  const RAVI = { id: 't9', name: 'Ravi Nagpurkar', email: 'asha@lwspune.com', feesAccess: true }
+
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('opens Fees, with their own name, for a teacher with the switch', async () => {
+    state.activePage = 'fees'
+    state.timetableTeachers = [RAVI]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('fees')).toHaveAttribute('data-staff', 'Ravi Nagpurkar')
+    expect(screen.getByTestId('sidebar')).toHaveTextContent('fees')
+  })
+
+  it('keeps Fees out of the map without it', async () => {
+    state.activePage = 'fees'
+    state.timetableTeachers = [{ ...RAVI, feesAccess: false }]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
+    expect(screen.queryByTestId('fees')).not.toBeInTheDocument()
+  })
+
+  it('lands on Fees when opened from the /fees link', async () => {
+    window.history.replaceState(null, '', '/fees')
+    state.timetableTeachers = [RAVI]
+    persistBlob.data = { timetableTeachers: [RAVI] }
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('sidebar')
+    expect(state.setActivePage).toHaveBeenCalledWith('fees')
+    expect(state.setActivePage).not.toHaveBeenCalledWith('schoolAttendance')
+  })
+
+  it('lands on the usual page from the /fees link without the switch', async () => {
+    window.history.replaceState(null, '', '/fees')
+    state.timetableTeachers = [{ ...RAVI, feesAccess: false }]
+    persistBlob.data = { timetableTeachers: [{ ...RAVI, feesAccess: false }] }
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('sidebar')
+    expect(state.setActivePage).toHaveBeenCalledWith('schoolAttendance')
+    expect(state.setActivePage).not.toHaveBeenCalledWith('fees')
   })
 })

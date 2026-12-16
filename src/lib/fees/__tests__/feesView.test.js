@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { feeDataFreshness, buildFeesSummary, maskMobile, describeReminder, AGE_BUCKETS, formatInr, formatInrShort } from '../feesView'
+import {
+  feeDataFreshness, buildFeesSummary, maskMobile, describeReminder, AGE_BUCKETS, formatInr, formatInrShort,
+  addedByOptions, matchesAddedBy, defaultAddedBy, addedByOf, ADDED_BY_ALL, ADDED_BY_NONE,
+} from '../feesView'
 
 const TODAY = '2026-12-16'
 const s = (lwsId, branch, instalments, extra = {}) => ({ lwsId, name: lwsId, branch, accountStatus: 'Active', mobile: '', parentMobiles: [], instalments, ...extra })
@@ -99,5 +102,53 @@ describe('formatInr / formatInrShort', () => {
     expect(formatInrShort(3520000)).toBe('₹35.2 L')
     expect(formatInrShort(508000)).toBe('₹5.08 L')
     expect(formatInrShort(45000)).toBe('₹45,000')
+  })
+})
+
+// Who registered the student in EIS (students.added_by) is who collects their
+// fees. The page filters by it; staff open it on their own name.
+describe('Added by filter', () => {
+  const rows = [
+    { lws_id: 'A', added_by: 'Ravi Nagpurkar' },
+    { lws_id: 'B', added_by: 'Chaitanya Takale' },
+    { lws_id: 'C', added_by: 'Ravi Nagpurkar' },
+    { lws_id: 'D', added_by: '' },
+    { lws_id: 'E' },
+  ]
+
+  it('offers each name once, sorted, and says whether anyone is unrecorded', () => {
+    expect(addedByOptions(rows)).toEqual({ names: ['Chaitanya Takale', 'Ravi Nagpurkar'], hasBlank: true })
+    expect(addedByOptions(rows.slice(0, 3))).toEqual({ names: ['Chaitanya Takale', 'Ravi Nagpurkar'], hasBlank: false })
+    expect(addedByOptions([])).toEqual({ names: [], hasBlank: false })
+  })
+
+  it('matches everyone, one name, or the unrecorded', () => {
+    expect(matchesAddedBy(ADDED_BY_ALL, 'Ravi Nagpurkar')).toBe(true)
+    expect(matchesAddedBy(ADDED_BY_ALL, '')).toBe(true)
+    expect(matchesAddedBy('Ravi Nagpurkar', 'Ravi Nagpurkar')).toBe(true)
+    expect(matchesAddedBy('Ravi Nagpurkar', 'Chaitanya Takale')).toBe(false)
+    expect(matchesAddedBy('Ravi Nagpurkar', undefined)).toBe(false)
+    expect(matchesAddedBy(ADDED_BY_NONE, '')).toBe(true)
+    expect(matchesAddedBy(ADDED_BY_NONE, undefined)).toBe(true)
+    expect(matchesAddedBy(ADDED_BY_NONE, 'Ravi Nagpurkar')).toBe(false)
+  })
+
+  it("opens on the staff member's own name when it is one of the options", () => {
+    const opts = addedByOptions(rows)
+    expect(defaultAddedBy(opts, 'Ravi Nagpurkar')).toBe('Ravi Nagpurkar')
+    expect(defaultAddedBy(opts, '  ravi nagpurkar ')).toBe('Ravi Nagpurkar')
+  })
+
+  it('shows the name in a table cell, or a dash when there is none', () => {
+    const byId = new Map(rows.map(r => [r.lws_id, r]))
+    expect(addedByOf(byId, 'A')).toBe('Ravi Nagpurkar')
+    expect(addedByOf(byId, 'D')).toBe('—')
+    expect(addedByOf(byId, 'missing')).toBe('—')
+  })
+
+  it('opens on everyone for the superadmin, or a name no student carries', () => {
+    const opts = addedByOptions(rows)
+    expect(defaultAddedBy(opts, null)).toBe(ADDED_BY_ALL)
+    expect(defaultAddedBy(opts, 'Someone Else')).toBe(ADDED_BY_ALL)
   })
 })

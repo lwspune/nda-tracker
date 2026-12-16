@@ -102,3 +102,41 @@ export function formatInrShort(n) {
   if (v >= 1e5) return short(v / 1e5, 'L')
   return formatInr(v)
 }
+
+// ── Added by ─────────────────────────────────────────────────────────────────
+// students.added_by (from EIS's "Added By") names who registered the student,
+// and they are who collects the student's fees (owner, 2026-12-16).
+
+export const ADDED_BY_ALL = 'all'
+export const ADDED_BY_NONE = '__not_recorded__'
+
+const clean = (v) => String(v ?? '').trim()
+
+export function addedByOptions(studentRows) {
+  const names = new Set()
+  let hasBlank = false
+  for (const s of studentRows) {
+    const n = clean(s.added_by)
+    if (n) names.add(n)
+    else hasBlank = true
+  }
+  return { names: [...names].sort((a, b) => a.localeCompare(b)), hasBlank }
+}
+
+export function matchesAddedBy(filter, addedBy) {
+  if (filter === ADDED_BY_ALL) return true
+  if (filter === ADDED_BY_NONE) return clean(addedBy) === ''
+  return clean(addedBy) === filter
+}
+
+// Staff open the page on their own students; the superadmin on everyone.
+export function defaultAddedBy(options, staffName) {
+  const want = clean(staffName).toLowerCase()
+  if (!want) return ADDED_BY_ALL
+  return options.names.find(n => n.toLowerCase() === want) ?? ADDED_BY_ALL
+}
+
+// For a table cell: who added the student, or a dash.
+export function addedByOf(byId, id) {
+  return clean(byId.get(id)?.added_by) || '—'
+}

@@ -67,3 +67,14 @@ export function buildCaptureUrl(path, origin = '', baseUrl = '/') {
   const base = String(baseUrl ?? '').replace(/\/+$/, '')  // '/nda-tracker/' → '/nda-tracker', '/' → ''
   return `${String(origin ?? '').replace(/\/+$/, '')}${base}${path}`
 }
+
+// The Fees page, for the fee-collection staff (owner, 2026-12-16): the owner
+// shares this link, they sign in with their staff login and land on Fees. What
+// they see is decided by the "Fee collection" permission and the database, not
+// by the URL; for anyone else it is just a way in to the usual app.
+export const FEES_PATH = '/fees'
+
+export function isFeesPath(pathname, baseUrl = '/') {
+  const path = String(pathname || '/').replace(baseUrl, '/')
+  return path === FEES_PATH || path === `${FEES_PATH}/`
+}
