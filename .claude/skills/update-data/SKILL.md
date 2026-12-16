@@ -69,9 +69,14 @@ what reminders, WhatsApp sends and student login read, so a student who left in
 EIS but is Active here would still get fee reminders.
 
 1. Open `https://eisdigital.com/cloud/ezeon/studentSearch`, open the filters
-   (⊞ beside the search box) and set **Archive Status** to **Both**, then search.
-   The default, *Not Archive*, leaves out every student who has left (LWS:
-   104 rows instead of 141 on 16 Dec 2026). Then the Student **Export Data**
+   (⊞ beside the search box) and set two of them, then search:
+   - **Batch**: tick both **Current Batch** and **Complete Batch** under Status
+     (the box then reads "N all selected!"). With no batch ticked, EIS leaves out
+     every student of a completed batch: on 16 Dec 2026 that hid 64 APJSCH and
+     128 LWS students, among them 11 APJ students the owner asked about.
+   - **Archive Status**: **Both**. The default, *Not Archive*, leaves out every
+     student who has left.
+   On 16 Dec 2026 that gave APJSCH 264 and LWS 269 students. Then the Student **Export Data**
    link → keep **Search Criteria** → the **first** "Export To" icon (Excel,
    `.xls`). **Never the second icon (CSV)**: EIS's CSV does not quote fields, so
    a comma in an address shifts every later column. One CSV copied address
@@ -108,9 +113,12 @@ EIS but is Active here would still get fee reminders.
    - **Not in the tracker** (active / left per branch): report the counts. Adding
      students is not part of this routine yet.
    - **In neither file (not checked)**: report the counts only if they jumped
-     since last time (on 16 Dec 2026, Archive Status Both: APJSCH 12, LWS 11). A
-     jump means an export was cut short or left out archived students; export
-     it again.
+     since last time (on 16 Dec 2026, all batches + Archive Both: APJSCH 0,
+     LWS 1). A jump means an export was cut short or left out completed batches
+     or archived students; export it again.
+   - **Active in EIS, blocked here** is mostly students of completed batches,
+     whose EIS account stays Active (20 on 16 Dec 2026). Report the count, and
+     the ids only if it grew.
 3. **Batch differences are not checked**: the owner edits batches by hand.
 
 ## 4. Report

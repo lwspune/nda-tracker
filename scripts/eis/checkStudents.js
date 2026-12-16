@@ -2,7 +2,7 @@
 //
 //   npm run eis:check -- --apj="<APJSCH Student List ….xls>" --lws="<LWS Student List ….xls>" [--dry] [--allow-many]
 //
-// Both files come from EIS → Student Search (Archive Status: Both) → Export Data → Search
+// Both files come from EIS → Student Search (Batch: Current + Complete, Archive Status: Both) → Export Data → Search
 // Criteria → Excel, one per EIS branch (the export has no Branch column, so which file is which
 // must be said). Never the CSV: it shifts columns.
 //
