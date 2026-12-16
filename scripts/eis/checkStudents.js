@@ -39,6 +39,11 @@ async function main() {
 const files = { APJSCH: arg('apj'), LWS: arg('lws') }
 if (!files.APJSCH || !files.LWS) fail('give both files: --apj=<APJSCH Student List> --lws=<LWS Student List>.')
 
+// EIS's CSV export does not quote fields, so commas in addresses shift the columns.
+for (const [branch, file] of Object.entries(files)) {
+  if (/\.csv$/i.test(file)) fail(`${branch} file is a CSV. Export it again as Excel (.xls): EIS's CSV shifts columns.`)
+}
+
 const lists = {}
 for (const [branch, file] of Object.entries(files)) {
   try {

@@ -12,6 +12,17 @@ export const TRACKER_BRANCH_FOR_EIS = { APJSCH: 'APJ', LWS: 'LWS Pune' }
 const NOT_A_STUDENT_LIST =
   'This file is not an EIS Student List export (Student Search → Export Data → All Data).'
 
+// The only values these columns take in a correct export (measured over both branches,
+// 16 Dec 2026). Anything else means the columns are out of place: EIS's CSV export does not
+// quote fields, so a comma in an address shifts every later column. A misread file once
+// copied address fragments into added_by, so the whole file is refused, not the row.
+const EXPECTED = {
+  fees: new Set(['Full Paid', 'Unpaid', 'Quit']),
+  coming: new Set(['Coming', 'Not Coming']),
+  acct: new Set(['Active', 'Block']),
+  archived: new Set(['', 'Archived']),
+}
+
 const cell = (v) => (v == null ? '' : String(v).trim())
 const personName = (v) => cell(v).replace(/\s+/g, ' ')
 const regKey = (v) => cell(v).toLowerCase()
@@ -41,6 +52,11 @@ export function parseEisStudentList(rows) {
     if (!Array.isArray(r) || !/^\d+$/.test(cell(r[at.sr]))) continue
     const regNo = cell(r[at.reg])
     if (!regNo) continue
+    for (const [key, allowed] of Object.entries(EXPECTED)) {
+      if (!allowed.has(cell(r[at[key]]))) {
+        throw new Error(`Row ${cell(r[at.sr])} of the EIS export has its columns out of place. Export it again as Excel (.xls), not CSV.`)
+      }
+    }
     const signals = []
     if (cell(r[at.fees]).toLowerCase() === 'quit') signals.push('fees status Quit')
     const acct = cell(r[at.acct])

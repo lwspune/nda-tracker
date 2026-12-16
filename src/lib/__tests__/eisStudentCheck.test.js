@@ -23,6 +23,14 @@ describe('parseEisStudentList', () => {
     ])
   })
 
+  it('refuses the whole file when a row has columns out of place (EIS CSV does not quote commas)', () => {
+    // A comma in an address shifts every later column: a fee amount lands in Account Status.
+    const shifted = row(2, '2500002', { fees: '46500', acct: 'Unpaid', coming: '27/11/2026' })
+    expect(() => parseEisStudentList(sheet([row(1, '2500001'), shifted])))
+      .toThrow('Row 2 of the EIS export has its columns out of place. Export it again as Excel (.xls), not CSV.')
+    expect(() => parseEisStudentList(sheet([row(1, '7', { archived: 'Active' })]))).toThrow(/columns out of place/)
+  })
+
   it('reads an export without an Added By column as blank, not as a refusal', () => {
     const header = HEADER.slice(0, -1)
     const r = parseEisStudentList([['t'], header, row(1, '7').slice(0, -1)])
