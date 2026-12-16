@@ -13,13 +13,13 @@ const NOT_A_STUDENT_LIST =
   'This file is not an EIS Student List export (Student Search → Export Data → All Data).'
 
 // The only values these columns take in a correct export (measured over both branches,
-// 16 Dec 2026). Anything else means the columns are out of place: EIS's CSV export does not
+// archived students included, 16 Dec 2026). Anything else means the columns are out of place: EIS's CSV export does not
 // quote fields, so a comma in an address shifts every later column. A misread file once
 // copied address fragments into added_by, so the whole file is refused, not the row.
 const EXPECTED = {
   fees: new Set(['Full Paid', 'Unpaid', 'Quit']),
   coming: new Set(['Coming', 'Not Coming']),
-  acct: new Set(['Active', 'Block']),
+  acct: new Set(['Active', 'Block', 'Old']),   // Old: seen on archived students in the full export
   archived: new Set(['', 'Archived']),
 }
 

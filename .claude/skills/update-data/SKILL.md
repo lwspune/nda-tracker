@@ -68,11 +68,19 @@ EIS is the office's record of who has left. The tracker's `account_status` is
 what reminders, WhatsApp sends and student login read, so a student who left in
 EIS but is Active here would still get fee reminders.
 
-1. Open `https://eisdigital.com/cloud/ezeon/studentSearch` → **Export Data** →
-   **All Data**. The export covers the branch selected on the EIS home page and
-   has **no Branch column**, so export once per branch (switch branch on the home
-   page tiles, then switch back to LWS) and note which file came from which. The
-   file is named `Student List <DD MON YYYY>.xls` or
+1. Open `https://eisdigital.com/cloud/ezeon/studentSearch`, open the filters
+   (⊞ beside the search box) and set **Archive Status** to **Both**, then search.
+   The default, *Not Archive*, leaves out every student who has left (LWS:
+   104 rows instead of 141 on 16 Dec 2026). Then the Student **Export Data**
+   link → keep **Search Criteria** → the **first** "Export To" icon (Excel,
+   `.xls`). **Never the second icon (CSV)**: EIS's CSV does not quote fields, so
+   a comma in an address shifts every later column. One CSV copied address
+   fragments into Added By for 32 students; the script now refuses `.csv` and any
+   file whose columns are out of place.
+   The export covers the branch selected on the EIS home page and has **no
+   Branch column**, so export once per branch (switch branch on the home page
+   tiles, then switch back to LWS) and note which file came from which. The file
+   is named `Student List <DD MON YYYY>.xls` or
    `Student Search List <DD MON YYYY>.xls`.
 2. Dry run:
 
@@ -94,8 +102,9 @@ EIS but is Active here would still get fee reminders.
    - **Not in the tracker** (active / left per branch): report the counts. Adding
      students is not part of this routine yet.
    - **In neither file (not checked)**: report the counts only if they jumped
-     since last time (on 16 Dec 2026: APJSCH 12, LWS 44). A jump means an export
-     was cut short; export it again.
+     since last time (on 16 Dec 2026, Archive Status Both: APJSCH 12, LWS 11). A
+     jump means an export was cut short or left out archived students; export
+     it again.
 3. **Batch differences are not checked**: the owner edits batches by hand.
 
 ## 4. Report

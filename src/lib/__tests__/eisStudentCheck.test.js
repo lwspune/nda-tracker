@@ -31,6 +31,11 @@ describe('parseEisStudentList', () => {
     expect(() => parseEisStudentList(sheet([row(1, '7', { archived: 'Active' })]))).toThrow(/columns out of place/)
   })
 
+  it("accepts EIS's Old account status, as a sign the student left", () => {
+    const r = parseEisStudentList(sheet([row(1, '7', { acct: 'Old' })]))
+    expect(r[0]).toMatchObject({ left: true, signals: ['account Old'] })
+  })
+
   it('reads an export without an Added By column as blank, not as a refusal', () => {
     const header = HEADER.slice(0, -1)
     const r = parseEisStudentList([['t'], header, row(1, '7').slice(0, -1)])
