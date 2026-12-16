@@ -58,7 +58,7 @@ npm run migrate:insights  # seed savedInsights → class_reports + student_plans
 npm run sync:students   # download Supabase → students_db.json (for Python scripts, needs key)
 # usual way: say "grade homework" (/grade skill) — pulls, one marking scheme per homework, one grader agent per submission, reviews, saves
 npm run fees:import -- <over due.xls> <emi.xls> [--apply]  # EIS due reports → fee_dues (dry run by default; counts only). Usually via "update data"
-npm run eis:check -- --apj=<file> --lws=<file> [--apply]  # EIS Student Search exports vs students: lists left-in-EIS-but-active (--apply marks them Quit, owner's OK only), blocked-but-active-in-EIS and branch differences (report only). Ids only. Usually via "update data"
+npm run eis:check -- --apj=<file> --lws=<file> [--apply]  # EIS Student Search exports vs students: lists left-in-EIS-but-active (--apply marks them Quit, owner's OK only), blocked-but-active-in-EIS and branch differences (report only). Every run copies EIS's Added By onto students.added_by. Ids only. Usually via "update data"
 npm run grading:pull    # homework submissions waiting → grading-inbox/<id>/ (git-ignored) + _queue.json; clears finished folders; grade by scripts/grading/GRADING.md
 npm run grading:scheme -- <homework id> [--check]  # the homework's marking scheme template / is it current + complete
 npm run grading:preview -- <id>  # draw grade.json's page marks + build report.pdf; LOOK at every page (commit refuses an unpreviewed state)

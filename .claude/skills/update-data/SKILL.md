@@ -80,6 +80,10 @@ EIS but is Active here would still get fee reminders.
    npm run eis:check -- --apj="<APJSCH file>" --lws="<LWS file>"
    ```
 
+   Every run also copies EIS's **Added By** onto each matched student
+   (`students.added_by`, shown on the Students page). That is EIS's own record,
+   so it needs no OK; a blank in EIS never clears a stored name.
+
    It prints ids only (LWS id + EIS number). Report:
    - **Left in EIS, active here**: these are the ones to mark Quit. Ask the owner,
      naming the count and the LWS ids. Only on a yes:
@@ -103,8 +107,8 @@ Query today's picture (counts only) and report in a few lines:
   list; sending needs both WhatsApp templates approved and their env vars
   `WABRIDGE_FEE_BEFORE_TEMPLATE_ID` / `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID` set);
 - the call list size (over 90 days late);
-- the student-status check: the counts from step 3 and what, if anything, was
-  marked Quit;
+- the student-status check: the counts from step 3, how many Added By names were
+  copied, and what, if anything, was marked Quit;
 - "Attendance and new-student import: not part of this routine yet."
 
 Then the owner sends from the Fees page (nda-tracker.vercel.app → Fees).
