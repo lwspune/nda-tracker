@@ -299,6 +299,7 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | WhatsApp flow switches (Settings → WhatsApp) — enforced server-side for every caller, the mentorship cron included | ✓ | — | — |
 | Mentorship nudge — dry-run preview / test send (Settings → Mentorship) | ✓ | — | — |
 | Teacher Feedback page (view + import) | superadmin only (admin without role claim: hidden + RLS-blocked) | — | — |
+| Fees page (reminders, call list, log) | superadmin only (admin without role claim: hidden, RLS returns nothing, send endpoint 403) | — | — |
 | Timetable — edit cells, mappings, add new slots, notes, reorder batch tabs | ✓ | ✓ only when `timetableAccess` is set on their teacher record (saves via `save_timetable`) | — |
 | Timetable — create / rename / delete a timetable, retime or delete an existing slot | ✓ | — (refused by `save_timetable` too) | — |
 | Send Schedule email button | ✓ | — | — |
@@ -410,6 +411,13 @@ The high-level code map is §6. This is the exhaustive file→purpose inventory 
 | `src/pages/Students/StudentQuizHistory.jsx` | Per-student daily-quiz history card in `StudentView` (admin/teacher only). |
 | `src/lib/teacherFeedback.js` | Pure feedback helpers: `FEEDBACK_DIMENSIONS`, `detectBlockStarts`, `parseFormTimestamp`, `reshapeFeedbackMatrix(matrix, teacherNames, {cycle,branch})` (wide→long), `aggregateFeedback(rows)`, `feedbackTrend(rows)`. |
 | `src/store/slices/teacherFeedbackSlice.js` | `loadTeacherFeedback()` + `importTeacherFeedback(rows)`. Session-gated; `teacher_feedback` RLS (superadmin claim) is the real guard. |
+| `src/lib/fees/eisDueReport.js` | Parses an EIS Over Due or EMI export (All Data): kind from the header, report date from the title, one student per row with `[DD/MM/YYYY:amount]` instalments; a row whose instalments do not add up to its Amount is a problem, not data. |
+| `src/lib/fees/importPayload.js` | `buildImportPayload` — joins both reports to students by `eis_reg_no` into the `fee_import_apply` payload; refuses swapped files, a missing branch, mismatched dates; lists unmatched EIS students. |
+| `src/lib/fees/reminders.js` | `planReminders` — who gets which reminder today (15 days before; overdue days 3/10/17/24; call list past 90 days; APJ student-mobile fallback; blocked never). Shared by the page, the endpoint and the import script. |
+| `src/lib/fees/feeMessage.js` | `toPlannerStudents`, `sentLogFromRows`, `feeMessageVariables`, `FEE_SEND_GROUP` — what the page preview and the endpoint must agree on. Imported by `api/`, so `.js` extensions. |
+| `src/lib/fees/feesView.js` · `feesData.js` | Page summaries (tiles, ageing, next 30 days, freshness) · the page's reads and writes (paged by 1000; every read throws on error). |
+| `src/pages/Fees/` | Superadmin-only Fees page. Fee data lives in page state, never the store. |
+| `scripts/fees/importDueReports.js` | `npm run fees:import` — dry run by default; `--apply` stores through `fee_import_apply` (service-role key). |
 | `src/pages/TeacherFeedback/index.jsx` | Superadmin-only page: per-teacher cards (overall, 8-dim bars, month-labelled trend, per-card date range, comments), worst-first, cycle + teacher filters. Guards on `isSuperadmin`. |
 | `src/pages/TeacherFeedback/ImportFeedbackModal.jsx` | Upload Form export → `parseFeedbackExcel` → block→teacher mapping (datalist from `timetableTeachers`) + cycle/branch → preview → `importTeacherFeedback`. |
 | `src/pages/Attendance/HomeworkLogTab.jsx` | Admin-only Homework / Notes tab: date+batch pickers, add-item form (subject datalist + free-text chapter + HW/Notes checkboxes), per-item cards (`Mark pending` → `MarkDefaultersModal`), `Open items` resolve list. Send button: first-send / `Notify N pending` / `✓ All N notified · Resend all` from `homeworkSendHistory[…].notifiedItemKeys` (pending = students with ≥1 un-notified open item). Sends only unresolved items. |

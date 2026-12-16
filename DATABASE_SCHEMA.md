@@ -23,7 +23,7 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | Teacher feedback | `teacher_feedback` (superadmin-RLS) | 499 |
 | Calendar sync | `teacher_calendar_blocks` (service-role-RLS) | 165 |
 | Mentorship | `mentor_assignments`, `mentor_nudges` | 86 + 0 |
-| **Fees (superadmin-only)** | `student_fee_plans`, `fee_installments`, `fee_payments` | 0 + 0 + 0 (new 2026-09-10) |
+| **Fees (superadmin-only)** | `student_fee_plans`, `fee_installments`, `fee_payments` · `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes` | 0 + 0 + 0 (2026-09-10) · reminders tables new 2026-12-16 |
 
 35 tables (live count, 2026-10-23). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27). `teacher_calendar_blocks` has no public policy (service-role only).
 
@@ -578,7 +578,7 @@ Indexes: `(teacher_id, date)`, `(lws_id)`. RLS ✓ authenticated (`faculty_rw`).
 Money, so three rules shape these tables:
 
 1. **Superadmin only, at the DB.** One policy per table, `FOR ALL TO authenticated USING/WITH CHECK ((auth.jwt() -> 'app_metadata' ->> 'role') = 'superadmin')`. Not `user_metadata` — the account holder can rewrite that. The plain shared admin login (`official.lwspune@gmail.com`, no role claim) is **deliberately excluded**; fee work requires the superadmin account. Verified at the REST boundary: anon `GET` → `[]`, anon `POST` → 401, teacher → 0 rows, admin → 0 rows, superadmin → visible.
-2. **Nothing derivable is stored.** `paid`, `remaining`, next due, overdue set and status are computed in `src/lib/fees.js`. The exports prove `Remaining = Committed − Paid` on every row, so a stored copy could only ever go stale.
+2. **Nothing derivable is stored.** `paid`, `remaining`, next due, overdue set and status are to be computed in code (`src/lib/fees.js` was planned and never built; the reminder code in `src/lib/fees/` derives what it needs from `fee_dues`). The exports prove `Remaining = Committed − Paid` on every row, so a stored copy could only ever go stale.
 3. **`eis_*` columns are a second opinion, never the source of truth.** They are the vendor's own snapshot figures, kept so our ledger-derived numbers can be cross-checked against an independent computation. A disagreement is a finding to surface, not a value to silently prefer.
 
 ### `student_fee_plans` — the agreement, one per (student, plan_label)
@@ -628,6 +628,21 @@ Source is the EMI export's packed `[DD/MM/YYYY:amount] …` cell. **That export 
 | `imported_at` | timestamptz | `now()` | |
 
 Attached to the **student, not the plan**: the receipts export names the payer but not which plan the money was for, and inferring it from a free-text course string would be a guess. **Upsert on `receipt_no`, never replace** — the export is date-windowed, so a replace would delete history outside its window.
+
+### Reminders: `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes` (2026-12-16)
+
+Migration `20261216120000_fee_dues_and_reminders.sql`. Same `fees_superadmin_all` policy on each. Walkthrough: [`FLOWS.md`](./FLOWS.md) → Fee reminders.
+
+**`fee_dues` — what each student still owes, today.** One row per `(lws_id, due_date)` (UNIQUE), `amount > 0`, `eis_branch`, `import_id` → `fee_imports`. A **snapshot**, replaced whole by every import. It is built from both EIS due reports (Over Due + EMI, exported with All Data), which list every outstanding instalment of every student who still owes; a student who has paid off is in neither file, so a whole replace is correct here, unlike the agreed schedule above, which must be replaced only for the reg numbers present. The two reports never share an instalment (checked 2026-12-16: 0 of 605). Two instalments on one day are summed.
+
+**`fee_import_apply(p jsonb, p_force boolean default false)`** is the only writer of `fee_dues`: inserts the `fee_imports` row, deletes every due, inserts the payload's dues, in one transaction. `SECURITY INVOKER` (the table policies still decide), plus an explicit superadmin / service-role check; `EXECUTE` revoked from `anon`. Refuses, unless `p_force`: a payload missing either EIS branch (`APJSCH`, `LWS`); a report date older than the last import's; fewer than half the last import's instalments. The payload comes from `src/lib/fees/importPayload.js`, which refuses the same things first, plus swapped files and files from different days.
+
+**`fee_imports`** — one row per import: `report_date` (from the report titles), `imported_by`, `branches[]`, counts, `total_amount`, `unmatched` jsonb (EIS students no tracker student carries the EIS number of: `reg_no`, `eis_branch`, `amount`, `oldest_due`; no names), `problems` jsonb. The latest row's `report_date` is the freshness the send endpoint checks.
+
+**`fee_reminders`** — the send log and the dedupe. UNIQUE `(lws_id, due_date, step)`; `step` is `before-1`…`before-15` or `overdue-1`…`overdue-9` (CHECK), `kind` `before|overdue`, `amount`, `recipient_role` `parent|student`, `mobile` (normalised `91…`), `sent_on`, `status` `sending|sent|failed`, `detail`, `created_by`. The row is inserted **before** the message goes out, so two tabs cannot both send a step; a `failed` row may be reclaimed (`update … where status='failed'`), a `sending` or `sent` one may not.
+
+**`fee_call_notes`** — `lws_id`, `note` (1–2000 chars after trim), `created_by`, `created_at`. Append-only; the call list shows the latest per student.
+
 
 ---
 
@@ -682,7 +697,7 @@ Attached to the **student, not the plan**: the receipts export names the payer b
 | **`attendance_holidays`** | ✓ | `holidays_read` — authenticated `SELECT`. `holidays_write_insert/update/delete` — authenticated **except** `app_metadata.role = 'teacher'` (same predicate as `faculty_state`). The student portal never reads it: `api/student-login.js` filters server-side with the service role. |
 | **`attendance_report_sends`** | ✓ | Read/insert/delete — authenticated **except** `app_metadata.role = 'teacher'`; no update policy. Office only: the report is parent-facing. |
 | **`teacher_feedback`** | ✓ | **Superadmin only** — `(auth.jwt() -> 'app_metadata' ->> 'role') = 'superadmin'` (migrated from the self-editable `user_metadata` on 2026-09-10). |
-| **`student_fee_plans`, `fee_installments`, `fee_payments`** | ✓ | **Superadmin only** — same `app_metadata` predicate, one `fees_superadmin_all` policy each. The plain admin login is excluded by design. See §11. |
+| **`student_fee_plans`, `fee_installments`, `fee_payments`, `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes`** | ✓ | **Superadmin only** — same `app_metadata` predicate, one `fees_superadmin_all` policy each. The plain admin login is excluded by design. See §11. |
 | **`teacher_calendar_blocks`** | ✓ | **No public policy** — anon/authenticated denied; only the service-role client (`api/sync-calendar.js`) reaches it. |
 | `mentor_assignments`, `mentor_nudges` | ✓ | Authenticated only (`faculty_rw`). The cron send path reads/writes via the service-role client (no user session). |
 | `student_logins` | ✓ | **Authenticated read only** (`authenticated can read`). Deliberately **no insert policy** — the sole writer is `api/student-login.js` via the service role, which bypasses RLS. Fixed 2026-08-11. |

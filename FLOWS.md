@@ -266,3 +266,21 @@ Boarder attendance across the hostel/mess day, scoped to `branch='APJ'`. **Admin
 Day-scholars are excluded from the boarder roster + warden alert via `students.residential` (day-scholar = `false`); the board and endpoint both scope to boarders.
 
 **Deferred (Phase 3+):** nightly cron auto-send, a persistent alert/notify log ("did we alert?"), parent notification, per-student boarding timeline in `StudentView`, compliance % reports, time-granular partial leave.
+
+### Fee reminders (superadmin-only, 2026-12-16)
+
+EIS holds every fee schedule and receipt; the tracker reminds families on WhatsApp and gives the office a call list. EIS can only SMS or email, and never on its own.
+
+**Daily routine ("update data", `.claude/skills/update-data/SKILL.md`).** Claude, in the owner's Chrome, exports EIS → Due & Over Due report → **Over Due Report** and **EMI Report**, each with **All Data** (the on-screen view is cut to 365 days and halved the overdue list), never pressing EIS's own Send Notification. Then `npm run fees:import -- <over due.xls> <emi.xls>` dry-runs: parses both (`src/lib/fees/eisDueReport.js`, refusing a row whose instalments do not add up to its Amount), joins them to students by `eis_reg_no` (`importPayload.js`), prints counts and today's reminder counts, and with `--apply` replaces `fee_dues` through `fee_import_apply`. EIS students the tracker does not hold go in `fee_imports.unmatched` and are listed at the foot of the Fees page.
+
+**Who gets what (`src/lib/fees/reminders.js` `planReminders`, rules in `DEFAULT_RULES`).** At most one message per student per day:
+- **Before:** every day for the 15 days before the nearest instalment (`before-15` … `before-1`); nothing on the due date itself.
+- **Overdue:** on days 3, 10, 17 and 24 after the oldest unpaid instalment (`overdue-1` … `overdue-4`), for the sum of everything overdue. Overdue wins over a coming instalment. Days 1 and 2 send nothing, not even the coming one, so it cannot read as if the late one were paid. A missed day catches up to the current step, never sends the skipped ones.
+- **Over 90 days late:** no WhatsApp. The student is on the **call list**, where the office adds notes (`fee_call_notes`).
+- **Recipient:** the first usable parent number; for **APJ only**, the student's own number when no parent number is on record (57 active APJ students had none, 2026-12-16). LWS Pune without a parent number is skipped and listed. Blocked / quit / inactive students are never messaged, and stay on the call list marked as such.
+
+**Sending (Fees page → Reminders today).** Two sections, Before and Overdue, each sent in one press with a confirming click, in groups of 25 ids to `api/send-attendance-alerts.js` `kind:'fee-reminders'`. The server: superadmin only (403 for teachers and the shared admin login); the flow switch (`feeBefore` / `feeOverdue`, separate so each template can go live alone); refuses data older than yesterday's reports (409); re-reads dues, students and the log and re-plans with the same `planReminders`, so the request carries ids only; claims each reminder in `fee_reminders` before sending; marks it `sent` or `failed` (a failed one is retried by the next send). A test send goes to one number, sends the first reminder of the section and logs nothing.
+
+**Templates.** Variables (`feeMessageVariables`, ASCII only): before → `[name, "Rs 25,000", "31 December 2026"]`; overdue → `[name, "Rs 17,000", oldest due date, days late]`. Env vars `WABRIDGE_FEE_BEFORE_TEMPLATE_ID`, `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID`; the endpoint fails closed (500) and the page disables the button until each is set.
+
+**Not built yet:** collections (receipts) and the per-student fee view; the receipts export gave 266 rows where EIS's screen said 804 and must be understood first. Attendance and new-student import in the daily routine.
