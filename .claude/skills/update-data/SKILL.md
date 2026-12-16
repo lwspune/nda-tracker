@@ -1,12 +1,13 @@
 ---
 name: update-data
-description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), and reports today's fee reminders for the owner to send. Attendance and new-student import will be added here later.
+description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), checks student status against EIS's student lists, and reports today's fee reminders for the owner to send. Attendance and new-student import will be added here later.
 ---
 
 # Update data
 
-Today this does fees only. Attendance and new-student import are planned for
-this routine but not built: say so in the report, do not improvise them.
+Today this does fees and a student-status check. Attendance and new-student
+import are planned for this routine but not built: say so in the report, do not
+improvise them.
 
 ## Rules that do not bend
 
@@ -61,7 +62,39 @@ npm run fees:import -- "<Over Due file>" "<EMI file>" --apply
 
 Never pass `--force` without the owner's word in chat.
 
-## 3. Report
+## 3. Check student status against EIS
+
+EIS is the office's record of who has left. The tracker's `account_status` is
+what reminders, WhatsApp sends and student login read, so a student who left in
+EIS but is Active here would still get fee reminders.
+
+1. Open `https://eisdigital.com/cloud/ezeon/studentSearch` → **Export Data** →
+   **All Data**. The export covers the branch selected on the EIS home page and
+   has **no Branch column**, so export once per branch (switch branch on the home
+   page tiles, then switch back to LWS) and note which file came from which. The
+   file is named `Student List <DD MON YYYY>.xls` or
+   `Student Search List <DD MON YYYY>.xls`.
+2. Dry run:
+
+   ```
+   npm run eis:check -- --apj="<APJSCH file>" --lws="<LWS file>"
+   ```
+
+   It prints ids only (LWS id + EIS number). Report:
+   - **Left in EIS, active here**: these are the ones to mark Quit. Ask the owner,
+     naming the count and the LWS ids. Only on a yes:
+     `npm run eis:check -- --apj=… --lws=… --apply` (marks exactly those Quit,
+     skipping any whose status changed since).
+   - **Active in EIS, blocked here** and **Branch differs**: report only. Never
+     change them; the owner decides.
+   - **Not in the tracker** (active / left per branch): report the counts. Adding
+     students is not part of this routine yet.
+   - **In neither file (not checked)**: report the counts only if they jumped
+     since last time (on 16 Dec 2026: APJSCH 12, LWS 44). A jump means an export
+     was cut short; export it again.
+3. **Batch differences are not checked**: the owner edits batches by hand.
+
+## 4. Report
 
 Query today's picture (counts only) and report in a few lines:
 
@@ -70,11 +103,13 @@ Query today's picture (counts only) and report in a few lines:
   list; sending needs both WhatsApp templates approved and their env vars
   `WABRIDGE_FEE_BEFORE_TEMPLATE_ID` / `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID` set);
 - the call list size (over 90 days late);
+- the student-status check: the counts from step 3 and what, if anything, was
+  marked Quit;
 - "Attendance and new-student import: not part of this routine yet."
 
 Then the owner sends from the Fees page (nda-tracker.vercel.app → Fees).
 
-## 4. Clean up
+## 5. Clean up
 
 Leave the EIS exports in Downloads (they are the owner's record). Delete any
 scratch files you made.
