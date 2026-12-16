@@ -78,7 +78,7 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | `parent_mobiles` | text[] | `'{}'` | Receivers for WhatsApp results |
 | `updated_at` | timestamptz | `now()` | |
 | `residential` | boolean | `true` | `false` = day-scholar; excluded from hostel/mess attendance. Not a cohort boundary (true for nearly everyone) |
-| `added_by` | text NOT NULL | `''` | Staff member who added the student, **copied from EIS's "Added By"** by `npm run eis:check` on every "update data" run (2026-12-16). Never typed in the tracker (its admin login is shared and names no person); a blank in EIS never clears it. Blank = unknown. Faculty-only: `api/student-login.js` selects a fixed column list without it |
+| `added_by` | text NOT NULL | `''` | Staff member who added the student, **set from EIS's "Added By"** by `npm run eis:check` on every "update data" run (2026-12-16), through the owner's rule `addedByName`: Om Prakash or Chaitanya Takale → `Chaitanya Takale`, every other name → `Ravi Nagpurkar`. Never typed in the tracker (its admin login is shared and names no person); a blank in EIS never clears it. Blank = unknown. Faculty-only: `api/student-login.js` selects a fixed column list without it |
 
 **FKs in:** `student_batches`, `student_attendance`, `student_logins`, `student_plans`, `student_fee_plans`, `fee_payments`.
 

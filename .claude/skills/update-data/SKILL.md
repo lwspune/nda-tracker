@@ -82,21 +82,27 @@ EIS but is Active here would still get fee reminders.
    tiles, then switch back to LWS) and note which file came from which. The file
    is named `Student List <DD MON YYYY>.xls` or
    `Student Search List <DD MON YYYY>.xls`.
-2. Dry run:
+2. Run it (it writes; `--dry` first only to try an unfamiliar file):
 
    ```
    npm run eis:check -- --apj="<APJSCH file>" --lws="<LWS file>"
    ```
 
-   Every run also copies EIS's **Added By** onto each matched student
-   (`students.added_by`, shown on the Students page). That is EIS's own record,
-   so it needs no OK; a blank in EIS never clears a stored name.
+   Every run, with the owner's standing OK (2026-12-16), does two things:
+   - copies **Added By** onto each matched student (`students.added_by`, shown on
+     the Students page), by the owner's rule: Om Prakash and Chaitanya Takale →
+     **Chaitanya Takale**, every other name → **Ravi Nagpurkar**. A blank in EIS
+     never clears a stored name.
+   - **blocks** every student who left in EIS (a Block/Old account, or archived)
+     but is active here, skipping any whose status changed since the read. At
+     most 10 at once: more than that blocks **nobody** and prints `NOT BLOCKED`,
+     because a misread file looks exactly like that. Then check the files and ask
+     the owner, naming the count and the students; only on a yes, run again with
+     `--allow-many`.
 
    It prints ids only (LWS id + EIS number). Report:
-   - **Left in EIS, active here**: these are the ones to mark Quit. Ask the owner,
-     naming the count and the LWS ids. Only on a yes:
-     `npm run eis:check -- --apj=… --lws=… --apply` (marks exactly those Quit,
-     skipping any whose status changed since).
+   - **Left in EIS, active here (blocked automatically)**: the LWS ids blocked.
+     Give the owner their names in chat (the owner decides by name, not id).
    - **Active in EIS, blocked here** and **Branch differs**: report only. Never
      change them; the owner decides.
    - **Not in the tracker** (active / left per branch): report the counts. Adding
@@ -117,7 +123,7 @@ Query today's picture (counts only) and report in a few lines:
   `WABRIDGE_FEE_BEFORE_TEMPLATE_ID` / `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID` set);
 - the call list size (over 90 days late);
 - the student-status check: the counts from step 3, how many Added By names were
-  copied, and what, if anything, was marked Quit;
+  updated, and who, if anyone, was blocked (names in chat);
 - "Attendance and new-student import: not part of this routine yet."
 
 Then the owner sends from the Fees page (nda-tracker.vercel.app → Fees).
