@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase'
-import { mergeStudentRecords, nextLwsId } from '../../lib/mergeStudents'
+import { mergeStudentRecords, keepAddedBy, nextLwsId } from '../../lib/mergeStudents'
 import { loadExistingStudents } from '../../lib/students/loadExistingStudents'
 import { cleanStaleAbsencesForVariant } from './absenceCleanup'
 import { getSession } from './session'
@@ -50,6 +50,7 @@ export const createStudentSlice = (set, get) => ({
         comingStatus:  s.coming_status || '',
         regDate:       s.registration_date || '',
         nameVariants:  s.name_variants || [],
+        addedBy:       s.added_by || '',   // EIS "Added By", copied by npm run eis:check
       }
       profiles[name] = entry
       ;(s.name_variants || []).forEach(v => {
@@ -489,6 +490,7 @@ export const createStudentSlice = (set, get) => ({
           evalbee_roll_nos:  [...new Set([...primary.evalbee_roll_nos||[], ...secondary.evalbee_roll_nos||[]])],
           match_signatures:  [...new Set([...primary.match_signatures||[], ...secondary.match_signatures||[]])],
           parent_mobiles:    [...new Set([...primary.parent_mobiles||[], ...secondary.parent_mobiles||[]])],
+          added_by:          keepAddedBy(primary, secondary),
           updated_at:        new Date().toISOString(),
         }).eq('lws_id', primaryLwsId)
 

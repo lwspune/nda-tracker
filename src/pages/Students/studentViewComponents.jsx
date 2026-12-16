@@ -118,6 +118,7 @@ export function ProfileCard({ name, profile, loginStats = null }) {
           {profile.gender && <span>{profile.gender === 'Male' ? '♂' : '♀'} {profile.gender}</span>}
           {profile.dob && <span>DOB: {fmtDate(profile.dob)}</span>}
           {regFormatted && <span>Reg: {regFormatted}</span>}
+          {profile.addedBy && <span>Added by {profile.addedBy}</span>}
         </div>
         {loginStats !== null && (
           <div className="mt-1.5 text-[11px] font-mono">

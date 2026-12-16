@@ -66,6 +66,17 @@ describe('importStudentsDB', () => {
     expect(getState().studentList).toHaveLength(2)
   })
 
+  it('carries who added the student into the profile, blank when unknown', () => {
+    const { slice, getState } = makeStore()
+    slice.importStudentsDB([
+      makeStudent({ lws_id: 'LWS-001', canonical_name: 'Known', added_by: 'Staff One' }),
+      makeStudent({ lws_id: 'LWS-002', canonical_name: 'Unknown' }),
+    ])
+    const p = getState().studentProfiles
+    expect(p['Known'].addedBy).toBe('Staff One')
+    expect(p['Unknown'].addedBy).toBe('')
+  })
+
   it('carries residential into the profile (defaults to boarder when unset)', () => {
     const { slice, getState } = makeStore()
     slice.importStudentsDB([

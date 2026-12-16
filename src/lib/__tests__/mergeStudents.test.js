@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nextLwsId, mergeStudents, enrichWithRollNos, applyManualMatch, findDuplicateCandidates, mergeStudentRecords, getUnmatchedExamNames, findExamNameCandidates } from '../mergeStudents'
+import { nextLwsId, mergeStudents, enrichWithRollNos, applyManualMatch, findDuplicateCandidates, mergeStudentRecords, keepAddedBy, getUnmatchedExamNames, findExamNameCandidates } from '../mergeStudents'
 import { parseStudentDate } from '../excel'
 
 // ── Fixtures ──────────────────────────────────────────────────
@@ -870,6 +870,24 @@ describe('mergeStudentRecords — scalar fields', () => {
     const secondary = makeFullStudent({ lws_id: 'LWS-002' })
     const result = mergeStudentRecords([primary, secondary], 'LWS-001', 'LWS-002')
     expect(result.find(s => s.lws_id === 'LWS-001')).not.toHaveProperty('fees')
+  })
+})
+
+describe('mergeStudentRecords — added by', () => {
+  it("keeps the primary's Added By, or takes the secondary's when the primary has none", () => {
+    const merge = (p, s) => mergeStudentRecords(
+      [makeFullStudent({ lws_id: 'LWS-001', added_by: p }), makeFullStudent({ lws_id: 'LWS-002', added_by: s })],
+      'LWS-001', 'LWS-002',
+    ).find(x => x.lws_id === 'LWS-001').added_by
+    expect(merge('Staff One', 'Staff Two')).toBe('Staff One')
+    expect(merge('', 'Staff Two')).toBe('Staff Two')
+    expect(merge(undefined, undefined)).toBe('')
+  })
+
+  it('applies the same rule for the database merge', () => {
+    expect(keepAddedBy({ added_by: '' }, { added_by: 'Staff Two' })).toBe('Staff Two')
+    expect(keepAddedBy({ added_by: 'Staff One' }, { added_by: 'Staff Two' })).toBe('Staff One')
+    expect(keepAddedBy({}, {})).toBe('')
   })
 })
 
