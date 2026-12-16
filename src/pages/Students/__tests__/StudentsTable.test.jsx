@@ -406,7 +406,7 @@ describe('StudentsTable — added by', () => {
     render(<StudentsTable {...props()} />)
     const filter = screen.getByLabelText('Added by filter')
     expect(within(filter).getAllByRole('option').map(o => o.textContent))
-      .toEqual(['Anyone', 'Staff One', 'Staff Two', 'Not recorded'])
+      .toEqual(['Added by: anyone', 'Staff One', 'Staff Two', 'Not recorded'])
     await user.selectOptions(filter, 'Staff Two')
     expect(screen.queryByText('Aarav Sharma')).not.toBeInTheDocument()
     expect(screen.getByText('Bina Patil')).toBeInTheDocument()

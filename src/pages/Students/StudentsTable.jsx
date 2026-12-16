@@ -193,7 +193,7 @@ export default function StudentsTable({
           onChange={e => { setAddedBy(e.target.value); resetPage() }}
           className="form-input text-[12px] w-auto max-w-[200px]"
         >
-          <option value="all">Anyone</option>
+          <option value="all">Added by: anyone</option>
           {allAddedBy.map(n => <option key={n} value={n}>{n}</option>)}
           <option value={NOT_RECORDED}>Not recorded</option>
         </select>
