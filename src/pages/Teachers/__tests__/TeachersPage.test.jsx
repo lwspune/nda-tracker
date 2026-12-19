@@ -11,6 +11,8 @@ const mockStore = {
   holidaysLoaded: true,
   loadHolidays: vi.fn(),
   loadTeacherMonth: vi.fn(),
+  loadStaffList: vi.fn(),
+  loadStaffMonth: vi.fn(),
   loadPendingTeacherLeaves: vi.fn(),
   applyTeacherLeave: vi.fn(),
   cancelTeacherLeave: vi.fn(),
@@ -80,6 +82,9 @@ beforeEach(() => {
   mockStore.cancelTeacherLeave.mockResolvedValue({ ok: true })
   mockStore.decideTeacherLeave.mockResolvedValue({ ok: true })
   mockStore.getSubmissionsForDate.mockResolvedValue([])
+  mockStore.holidays = []
+  mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: [] })
+  mockStore.loadStaffMonth.mockResolvedValue({ ok: true, attendance: [], pulls: [], leaves: [] })
 })
 
 describe('who sees what', () => {
@@ -260,5 +265,82 @@ describe('daily lectures', () => {
     renderAs('teacher', { email: 'vishal@lws.in' })
     const section = within(await screen.findByRole('region', { name: /Daily lectures/ }))
     expect(await section.findByText(/Not filed/)).toBeInTheDocument()
+  })
+})
+
+describe('other staff', () => {
+  const STAFF = [
+    { branch: 'APJ', empCode: 'EMP9', name: 'Ravi Kumar', role: 'Operator' },
+    { branch: 'LWS Pune', empCode: 'EMP40', name: 'Asha Rao', role: 'Marketing' },
+  ]
+  const STAFF_MONTH = {
+    ok: true,
+    attendance: [{ date: '2026-11-30', branch: 'LWS Pune', inTime: '09:58', outTime: '18:02', punches: ['09:58', '18:02'] }],
+    pulls: [{ branch: 'LWS Pune', fromDate: '2026-11-01', toDate: '2026-11-30', pulledAt: '2026-11-30T13:00:00Z' }],
+    leaves: [],
+  }
+  beforeEach(() => {
+    mockStore.isSuperadmin = true
+    mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: STAFF })
+    mockStore.loadStaffMonth.mockResolvedValue(STAFF_MONTH)
+  })
+
+  it('lists staff who are not teachers under the teachers, with role and branch', async () => {
+    renderAs('admin')
+    const section = await screen.findByRole('region', { name: /other staff/i })
+    const asha = within(section).getByRole('button', { name: /Asha Rao/ })
+    expect(asha).toHaveTextContent(/Marketing · LWS Pune/)
+    expect(within(section).getByRole('button', { name: /Ravi Kumar/ })).toHaveTextContent(/Operator · APJ/)
+    expect(screen.getByRole('button', { name: /Vishal Bangar/ })).toBeInTheDocument()
+  })
+
+  it("opens a staff member's daily attendance, with no leave or lectures, and goes back", async () => {
+    renderAs('admin')
+    fireEvent.click(await screen.findByRole('button', { name: /Asha Rao/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Asha Rao' })).toBeInTheDocument()
+    expect(screen.getByText(/Marketing · LWS Pune · EMP40/)).toBeInTheDocument()
+    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({ branch: 'LWS Pune', empCode: 'EMP40', from: '2026-11-01', to: '2026-11-30' })
+    const day = within(await screen.findByTestId('day-2026-11-30'))
+    expect(day.getByText('9:58 AM')).toBeInTheDocument()
+    expect(day.getByText('6:02 PM')).toBeInTheDocument()
+    expect(within(screen.getByTestId('day-2026-11-26')).getByText(/No punch/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /apply for leave/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/daily lectures/i)).not.toBeInTheDocument()
+    expect(mockStore.loadTeacherMonth).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /All teachers and staff/ }))
+    expect(await screen.findByRole('button', { name: /Asha Rao/ })).toBeInTheDocument()
+  })
+
+  it("counts a branch-wide holiday as the staff member's day off, not a batch's holiday", async () => {
+    mockStore.holidays = [
+      { id: 'h1', name: 'Branch closed', branch: 'LWS Pune', fromDate: '2026-11-26', toDate: '2026-11-26', batchNames: [] },
+      { id: 'h2', name: '12th exam leave', branch: 'LWS Pune', fromDate: '2026-11-27', toDate: '2026-11-27', batchNames: ['12th_A'] },
+    ]
+    renderAs('admin')
+    fireEvent.click(await screen.findByRole('button', { name: /Asha Rao/ }))
+    expect(within(await screen.findByTestId('day-2026-11-26')).getByText('Branch closed')).toBeInTheDocument()
+    expect(within(screen.getByTestId('day-2026-11-27')).getByText(/No punch/)).toBeInTheDocument()
+  })
+
+  it('says so when the staff list cannot be read, and still lists the teachers', async () => {
+    mockStore.loadStaffList.mockResolvedValue({ ok: false, error: 'Could not load staff: denied' })
+    renderAs('admin')
+    expect(await screen.findByText(/Could not load staff: denied/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Vishal Bangar/ })).toBeInTheDocument()
+  })
+
+  it('shows no staff section before the first staff pull', async () => {
+    mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: [] })
+    renderAs('admin')
+    await screen.findByRole('button', { name: /Vishal Bangar/ })
+    await waitFor(() => expect(mockStore.loadStaffList).toHaveBeenCalled())
+    expect(screen.queryByRole('region', { name: /other staff/i })).not.toBeInTheDocument()
+  })
+
+  it('never loads staff for a teacher', async () => {
+    mockStore.isSuperadmin = false
+    renderAs('teacher', { email: 'vishal@lws.in' })
+    await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
+    expect(mockStore.loadStaffList).not.toHaveBeenCalled()
   })
 })

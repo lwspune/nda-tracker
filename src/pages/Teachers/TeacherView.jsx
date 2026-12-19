@@ -12,7 +12,7 @@ export default function TeacherView({ teacher, today, canApply = false, canDecid
         sub={teacher.email || null}
         actions={onBack && (
           <button type="button" className="btn btn-secondary text-[13px] min-h-[44px]" onClick={onBack}>
-            ← All teachers
+            ← All teachers and staff
           </button>
         )}
       />

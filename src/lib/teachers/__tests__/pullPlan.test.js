@@ -33,10 +33,53 @@ describe('planPull', () => {
     }])
   })
 
-  it('skips anyone who is not Faculty', () => {
-    const plan = planPull({ employees: [emp({ role: 'Marketing', name: 'Ms. Monika Negi', email: '' })] }, { teachers })
+  it('plans everyone who is not Faculty as staff, by EIS employee code, matching no teacher', () => {
+    const plan = planPull({ employees: [emp({ role: 'Marketing', empCode: 'EMP40', name: 'Ms. Asha Rao', email: '' })] }, { teachers })
     expect(plan.save).toEqual([])
-    expect(plan.skipped).toEqual([{ empCode: 'EMP34', name: 'Ms. Monika Negi', branch: 'LWS Pune', role: 'Marketing' }])
+    expect(plan.problems).toEqual([])
+    expect(plan.staff).toEqual([{
+      branch: 'LWS Pune', empCode: 'EMP40', name: 'Ms. Asha Rao', role: 'Marketing',
+      from: '2026-11-01', to: '2026-11-30',
+      days: [
+        { date: '2026-11-30', punches: ['10:37', '17:25'], eisStatus: 'P' },
+        { date: '2026-11-25', punches: ['10:41'], eisStatus: 'P' },
+      ],
+      inOnly: 1,
+    }])
+  })
+
+  it('plans a staff member with no swipes, so the range reads "no punch"', () => {
+    const plan = planPull({ employees: [emp({ role: 'Manager', empCode: 'EMP41', rows: [] })] }, { teachers })
+    expect(plan.staff).toMatchObject([{ empCode: 'EMP41', days: [], inOnly: 0 }])
+  })
+
+  it('reports an unreadable staff row, or a day outside the range, and saves nothing for them', () => {
+    const bad = planPull({ employees: [emp({ role: 'Admin', rows: [row('31/11/2026', '10:00 AM')] })] }, { teachers })
+    expect(bad.staff).toEqual([])
+    expect(bad.problems[0]).toMatchObject({ empCode: 'EMP34', problem: expect.stringMatching(/31\/11\/2026/) })
+    const outside = planPull({ employees: [emp({ role: 'Admin', rows: [row('01/12/2026', '10:00 AM')] })] }, { teachers })
+    expect(outside.staff).toEqual([])
+    expect(outside.problems[0].problem).toMatch(/outside/)
+  })
+
+  it('refuses a staff member with no employee code or no name', () => {
+    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: '' }), emp({ role: 'Admin', empCode: 'EMP42', name: ' ' })] }, { teachers })
+    expect(plan.staff).toEqual([])
+    expect(plan.problems).toHaveLength(2)
+    expect(plan.problems[0].problem).toMatch(/employee code/i)
+    expect(plan.problems[1].problem).toMatch(/name/i)
+  })
+
+  it('refuses the same staff code twice in one branch (the second would replace the first)', () => {
+    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: 'EMP43' }), emp({ role: 'Operator', empCode: 'EMP43', name: 'Someone Else' })] }, { teachers })
+    expect(plan.staff).toEqual([])
+    expect(plan.problems).toHaveLength(2)
+    expect(plan.problems[0].problem).toMatch(/EMP43.*twice/)
+  })
+
+  it('keeps the same code apart on the two branches (codes are per institute)', () => {
+    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: 'EMP44' }), emp({ role: 'Admin', empCode: 'EMP44', branch: 'APJ' })] }, { teachers })
+    expect(plan.staff.map(s => s.branch)).toEqual(['LWS Pune', 'APJ'])
   })
 
   it('reports a Faculty member who matches no teacher, and saves nothing for them', () => {

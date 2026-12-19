@@ -9,13 +9,17 @@
 // .claude/skills/staff-attendance/SKILL.md. Keep it in the session scratchpad,
 // never in the repo: it holds staff names and emails.
 //
-// Every decision is in src/lib/teachers/pullPlan.js (tested). This file only
-// loads, prints and writes. Writes go through teacher_attendance_replace, which
-// replaces each teacher's days for the pulled range in one transaction and
-// records the range, so a re-run is harmless.
+// Every employee is pulled: Faculty are saved to their teacher record, everyone
+// else as staff (branch + EIS employee code). Every decision is in
+// src/lib/teachers/pullPlan.js and the report in pullReport.js (both tested).
+// This file only loads, prints and writes. Writes go through
+// teacher_attendance_replace / staff_attendance_replace, which replace one
+// person's days for the pulled range in one transaction and record the range,
+// so a re-run is harmless.
 import { readFileSync } from 'node:fs'
 import { serviceClient, fail } from '../grading/_client.js'
 import { planPull, parseLinkArg } from '../../src/lib/teachers/pullPlan.js'
+import { describePlan } from '../../src/lib/teachers/pullReport.js'
 
 const PULLED_BY = 'eis-pull'
 
@@ -31,7 +35,8 @@ async function main() {
       return link
     })
 
-  const pull = JSON.parse(readFileSync(file, 'utf8'))
+  // A file written by Windows PowerShell 5.1 starts with a byte-order mark.
+  const pull = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
   const db = serviceClient()
 
   const [{ data: state, error: e1 }, { data: linkRows, error: e2 }] = await Promise.all([
@@ -49,15 +54,7 @@ async function main() {
 
   const plan = planPull(pull, { teachers, links, manualLinks })
 
-  console.log(`\n${apply ? 'SAVING' : 'DRY RUN'} — ${plan.save.length} to save, ${plan.problems.length} problem(s), ${plan.skipped.length} not Faculty\n`)
-  for (const s of plan.save) {
-    console.log(`  ✓ ${s.teacherName.padEnd(24)} ${s.branch} ${s.empCode.padEnd(6)} ${s.from}…${s.to}  ${String(s.days.length).padStart(2)} days, ${s.inOnly} not punched out  (by ${s.via}${s.newLink ? ', new link' : ''})`)
-  }
-  for (const p of plan.problems) console.log(`  ✗ ${p.name} (${p.branch} ${p.empCode}): ${p.problem}`)
-  if (plan.problems.length) {
-    console.log('\n  To resolve one by hand: --link="<branch>:<emp code>=<teacher id>". Teacher ids:')
-    for (const t of teachers) console.log(`    ${t.id}  ${t.name}`)
-  }
+  console.log('\n' + describePlan(plan, { apply, teachers }).join('\n'))
 
   if (!apply) { console.log('\nNothing written. Re-run with --apply to save.'); return }
 
@@ -77,8 +74,18 @@ async function main() {
       if (le) console.error(`  ! ${s.teacherName}: saved, but the EIS link was not: ${le.message}`)
     }
   }
-  console.log(`\nSaved ${written} of ${plan.save.length}.`)
-  if (written < plan.save.length) process.exitCode = 1
+  let staffWritten = 0
+  for (const s of plan.staff) {
+    const { error } = await db.rpc('staff_attendance_replace', {
+      p_branch: s.branch, p_emp_code: s.empCode, p_name: s.name, p_role: s.role,
+      p_from: s.from, p_to: s.to, p_days: s.days, p_pulled_by: PULLED_BY,
+    })
+    if (error) { console.error(`  ✗ ${s.name}: ${error.message}`); continue }
+    staffWritten++
+  }
+
+  console.log(`\nSaved ${written} of ${plan.save.length} teacher(s), ${staffWritten} of ${plan.staff.length} staff.`)
+  if (written < plan.save.length || staffWritten < plan.staff.length) process.exitCode = 1
 }
 
 main().catch(fail)

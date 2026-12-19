@@ -5,6 +5,7 @@ import { findTeacherByEmail } from '../../lib/teacherDay'
 import { EmptyState } from '../../components/ui'
 import TeacherList from './TeacherList'
 import TeacherView from './TeacherView'
+import StaffView from './StaffView'
 
 // The local calendar date, which in this app is always IST.
 function todayIso() {
@@ -25,7 +26,8 @@ export default function TeachersPage({ email = null, today = todayIso() }) {
   const teachers     = useStore(s => s.timetableTeachers)
   const holidaysLoaded = useStore(s => s.holidaysLoaded)
   const loadHolidays   = useStore(s => s.loadHolidays)
-  const [selectedId, setSelectedId] = useState(null)
+  // { kind: 'teacher', id } or { kind: 'staff', member }
+  const [selected, setSelected] = useState(null)
 
   const allowed = mode === 'teacher' || (mode === 'admin' && isSuperadmin)
   useEffect(() => {
@@ -50,9 +52,15 @@ export default function TeachersPage({ email = null, today = todayIso() }) {
     return <EmptyState icon="🔒" title="Teachers" sub="This page is only for superadmin." />
   }
 
-  const selected = teachers.find(t => t.id === selectedId)
-  if (selected) {
-    return <TeacherView teacher={selected} today={today} canDecide onBack={() => setSelectedId(null)} />
-  }
-  return <TeacherList teachers={teachers} onOpen={setSelectedId} />
+  const back = () => setSelected(null)
+  if (selected?.kind === 'staff') return <StaffView member={selected.member} today={today} onBack={back} />
+  const teacher = selected?.kind === 'teacher' && teachers.find(t => t.id === selected.id)
+  if (teacher) return <TeacherView teacher={teacher} today={today} canDecide onBack={back} />
+  return (
+    <TeacherList
+      teachers={teachers}
+      onOpen={id => setSelected({ kind: 'teacher', id })}
+      onOpenStaff={member => setSelected({ kind: 'staff', member })}
+    />
+  )
 }

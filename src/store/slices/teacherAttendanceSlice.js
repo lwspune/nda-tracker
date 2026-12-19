@@ -15,6 +15,15 @@ import { getSession } from './session'
 
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
 
+const toDay = r => ({
+  date: r.date,
+  branch: r.branch,
+  inTime: hhmm(r.in_time),
+  outTime: hhmm(r.out_time),
+  punches: (r.punches ?? []).map(hhmm),
+})
+const toPull = r => ({ branch: r.branch, fromDate: r.from_date, toDate: r.to_date, pulledAt: r.pulled_at })
+
 const toLeave = r => ({
   id: r.id,
   teacherId: r.teacher_id,
@@ -77,18 +86,46 @@ export const createTeacherAttendanceSlice = (_set, _get) => ({
 
     return {
       ok: true,
-      attendance: (att.data ?? []).map(r => ({
-        date: r.date,
-        branch: r.branch,
-        inTime: hhmm(r.in_time),
-        outTime: hhmm(r.out_time),
-        punches: (r.punches ?? []).map(hhmm),
-      })),
-      pulls: (pulls.data ?? []).map(r => ({
-        branch: r.branch, fromDate: r.from_date, toDate: r.to_date, pulledAt: r.pulled_at,
-      })),
+      attendance: (att.data ?? []).map(toDay),
+      pulls: (pulls.data ?? []).map(toPull),
       leaves: (leaves.data ?? []).map(toLeave),
     }
+  },
+
+  // Staff who are not teachers (owner, 2026-12-19): known by branch + EIS
+  // employee code, pulled by the same EIS step. Superadmin only (RLS); they
+  // have no sign-in and no leave in the app.
+  async loadStaffList() {
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+    const { data, error } = await supabase.from('staff_members')
+      .select('branch, emp_code, name, role')
+      .order('branch').order('name')
+    if (error) {
+      console.error('[teacherAttendance] loadStaffList failed:', error)
+      return { ok: false, error: `Could not load staff: ${error.message}` }
+    }
+    return { ok: true, staff: (data ?? []).map(r => ({ branch: r.branch, empCode: r.emp_code, name: r.name, role: r.role ?? '' })) }
+  },
+
+  async loadStaffMonth({ branch, empCode, from, to }) {
+    if (!branch || !empCode) return { ok: false, error: 'No staff member.' }
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+    const [att, pulls] = await Promise.all([
+      supabase.from('staff_attendance')
+        .select('date, branch, in_time, out_time, punches')
+        .eq('branch', branch).eq('emp_code', empCode).gte('date', from).lte('date', to)
+        .order('date', { ascending: false }),
+      supabase.from('staff_attendance_pulls')
+        .select('branch, from_date, to_date, pulled_at')
+        .eq('branch', branch).eq('emp_code', empCode).lte('from_date', to).gte('to_date', from)
+        .order('pulled_at', { ascending: false }),
+    ])
+    const failed = [att, pulls].find(r => r.error)
+    if (failed) {
+      console.error('[teacherAttendance] loadStaffMonth failed:', failed.error)
+      return { ok: false, error: `Could not load attendance: ${failed.error.message}` }
+    }
+    return { ok: true, attendance: (att.data ?? []).map(toDay), pulls: (pulls.data ?? []).map(toPull), leaves: [] }
   },
 
   // Superadmin's queue. RLS returns nothing to anyone else.

@@ -136,3 +136,64 @@ describe('leave actions go through the database functions', () => {
     expect(supabase.rpc).not.toHaveBeenCalled()
   })
 })
+
+describe('loadStaffList', () => {
+  it('reads every staff member, by branch then name', async () => {
+    session()
+    const members = builder({ data: [{ branch: 'LWS Pune', emp_code: 'EMP40', name: 'Asha Rao', role: 'Marketing' }] })
+    supabase.from.mockImplementation(t => (t === 'staff_members' ? members : builder()))
+    const r = await slice.loadStaffList()
+    expect(r).toEqual({ ok: true, staff: [{ branch: 'LWS Pune', empCode: 'EMP40', name: 'Asha Rao', role: 'Marketing' }] })
+    expect(members.order).toHaveBeenCalledWith('branch')
+    expect(members.order).toHaveBeenCalledWith('name')
+  })
+
+  it('reports a failed read', async () => {
+    session()
+    supabase.from.mockImplementation(() => builder({ error: { message: 'denied' } }))
+    expect(await slice.loadStaffList()).toEqual({ ok: false, error: expect.stringMatching(/denied/) })
+  })
+
+  it('asks for a sign-in first', async () => {
+    session(false)
+    expect((await slice.loadStaffList()).ok).toBe(false)
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
+
+describe('loadStaffMonth', () => {
+  it('reads one staff member\'s days and pulls for the range, with no leave', async () => {
+    session()
+    const att = builder({ data: [{ date: '2026-12-18', branch: 'LWS Pune', in_time: '09:58:00', out_time: '18:02:00', punches: ['09:58:00', '18:02:00'] }] })
+    const pulls = builder({ data: [{ branch: 'LWS Pune', from_date: '2026-12-01', to_date: '2026-12-19', pulled_at: '2026-12-19T12:00:00Z' }] })
+    supabase.from.mockImplementation(t => ({ staff_attendance: att, staff_attendance_pulls: pulls })[t])
+
+    const r = await slice.loadStaffMonth({ branch: 'LWS Pune', empCode: 'EMP40', from: '2026-12-01', to: '2026-12-31' })
+
+    expect(r).toEqual({
+      ok: true,
+      attendance: [{ date: '2026-12-18', branch: 'LWS Pune', inTime: '09:58', outTime: '18:02', punches: ['09:58', '18:02'] }],
+      pulls: [{ branch: 'LWS Pune', fromDate: '2026-12-01', toDate: '2026-12-19', pulledAt: '2026-12-19T12:00:00Z' }],
+      leaves: [],
+    })
+    for (const b of [att, pulls]) {
+      expect(b.eq).toHaveBeenCalledWith('branch', 'LWS Pune')
+      expect(b.eq).toHaveBeenCalledWith('emp_code', 'EMP40')
+    }
+    expect(att.gte).toHaveBeenCalledWith('date', '2026-12-01')
+    expect(pulls.lte).toHaveBeenCalledWith('from_date', '2026-12-31')
+  })
+
+  it('reports a failed read instead of returning an empty month', async () => {
+    session()
+    supabase.from.mockImplementation(t => (t === 'staff_attendance_pulls' ? builder({ error: { message: 'boom' } }) : builder()))
+    const r = await slice.loadStaffMonth({ branch: 'LWS Pune', empCode: 'EMP40', from: '2026-12-01', to: '2026-12-31' })
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/boom/) })
+  })
+
+  it('refuses without a branch and code', async () => {
+    session()
+    expect((await slice.loadStaffMonth({ branch: '', empCode: 'EMP40', from: 'a', to: 'b' })).ok).toBe(false)
+    expect(supabase.from).not.toHaveBeenCalled()
+  })
+})
