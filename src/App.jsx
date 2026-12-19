@@ -10,7 +10,6 @@ import StaleDataBanner from './components/layout/StaleDataBanner'
 import UploadModal from './components/upload/UploadModal'
 import ExamsPage from './pages/Exams'
 import QuizzesPage from './pages/Quizzes'
-import HomeworkPage from './pages/Homework'
 import DashboardPage from './pages/Dashboard'
 import StudentsPage from './pages/Students'
 import ToppersPage from './pages/Toppers'
@@ -168,7 +167,6 @@ export default function App() {
     exams:      <ExamsPage />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
-    homework:   <HomeworkPage />,
     students:   <StudentsPage />,
     attendance: <AttendancePage />,
     toppers:    <ToppersPage />,
@@ -283,7 +281,6 @@ function OnlineAdminPortal({ session, onLogout }) {
     exams:      <ExamsPage />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
-    homework:   <HomeworkPage />,
     students:   <StudentsPage />,
     attendance: <AttendancePage />,
     toppers:    <ToppersPage />,
@@ -381,12 +378,11 @@ export function TeacherPortal({ session, onLogout }) {
     exams:      <ExamsPage canUploadResults={resultsAccess} />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
-    homework:   <HomeworkPage email={session?.user?.email} />,
     // Their own attendance, leave and periods. Only themselves: the page resolves
     // the sign-in email, and RLS returns no other teacher's rows.
     myPage:     <TeachersPage email={session?.user?.email} />,
     students:   <StudentsPage />,
-    attendance: <AttendancePage canFileLogs={attendanceLogsAccess} />,
+    attendance: <AttendancePage canFileLogs={attendanceLogsAccess} email={session?.user?.email} />,
     toppers:    <ToppersPage />,
     syllabus:   <SyllabusPage />,
     timetable:  <TimetablePage canEdit={timetableAccess} />,

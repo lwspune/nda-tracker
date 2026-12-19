@@ -95,6 +95,13 @@ describe('HomeworkPage', () => {
     expect(screen.queryByText('Optics problems')).not.toBeInTheDocument()
   })
 
+  // It renders inside Attendance → Homework now, under that page's own title.
+  it('has no page title of its own, only the New homework button', () => {
+    renderAs('admin', 'office@lws.com')
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '+ New homework' })).toBeInTheDocument()
+  })
+
   it('shows an admin all homework', () => {
     renderAs('admin', 'office@lws.com')
     expect(screen.getByText('Limits worksheet')).toBeInTheDocument()

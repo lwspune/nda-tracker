@@ -22,9 +22,8 @@ const NAV = [
   // The exam card's own Scan sheets button lands you there with the paper set,
   // next to the Export menu that printed the sheet in the first place.
   { id: 'quizzes',   icon: '❓', label: 'Daily Quiz' },
-  // Set homework with a question paper; students hand in photos. Not adminOnly:
-  // teachers set their own (the page and the database scope them to it).
-  { id: 'homework',  icon: '📤', label: 'Homework' },
+  // No Homework page: homework is set and graded under Attendance → Homework
+  // (2026-12-20), beside the not-done log.
   { id: 'students',   icon: '👤', label: 'Students', mobile: true },
   { id: 'attendance', icon: '📋', label: 'Attendance', mobile: true },
   { id: 'toppers',    icon: '🏆', label: 'Toppers' },

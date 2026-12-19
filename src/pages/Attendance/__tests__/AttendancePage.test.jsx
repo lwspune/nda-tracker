@@ -64,6 +64,12 @@ vi.mock('../../../context/ModeContext', () => ({
   useMode: () => mockMode.value,
 }))
 
+// The set-and-graded homework page has its own suite (pages/Homework); here it
+// only matters where it renders and what it is handed.
+vi.mock('../../Homework', () => ({
+  default: ({ email }) => <div data-testid="homework-assignments">assignments for {email ?? 'none'}</div>,
+}))
+
 import { supabase } from '../../../lib/supabase'
 import AttendancePage from '../index'
 
@@ -236,16 +242,15 @@ describe('AttendancePage — teacher with the lecture log & homework permission'
     mockMode.value = 'teacher'
   })
 
-  it('shows a teacher without the permission neither log tab', () => {
+  it('shows a teacher without the permission no lecture log', () => {
     render(<AttendancePage />)
     expect(screen.queryByRole('tab', { name: 'Lecture log' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: 'Homework / Notes' })).not.toBeInTheDocument()
   })
 
-  it('shows both log tabs with the permission, and still no admin-only tab or import', () => {
+  it('shows the log tabs with the permission, and still no admin-only tab or import', () => {
     render(<AttendancePage canFileLogs />)
     expect(screen.getByRole('tab', { name: 'Lecture log' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Homework / Notes' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Homework' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: /hostel/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Holidays' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /import xls/i })).not.toBeInTheDocument()
@@ -258,9 +263,10 @@ describe('AttendancePage — teacher with the lecture log & homework permission'
     expect(screen.queryByRole('button', { name: /send lecture-miss/i })).not.toBeInTheDocument()
   })
 
-  it('opens homework / notes without its send button', () => {
+  it('opens not done without its send button', () => {
     render(<AttendancePage canFileLogs />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Homework / Notes' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Not done' }))
     expect(document.querySelector('[data-testid="tabpanel-homework-log"]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /send homework/i })).not.toBeInTheDocument()
   })
@@ -270,5 +276,69 @@ describe('AttendancePage — teacher with the lecture log & homework permission'
     render(<AttendancePage />)
     fireEvent.click(screen.getByRole('tab', { name: 'Lecture log' }))
     expect(screen.getByRole('button', { name: /send lecture-miss/i })).toBeInTheDocument()
+  })
+})
+
+// Homework moved here from its own sidebar page (2026-12-20). One tab, two
+// views: homework set and graded (every teacher sets homework for their own
+// batches) and the not-done log (admin, or the attendance-logs permission).
+describe('AttendancePage — Homework tab', () => {
+  beforeEach(() => {
+    mockStore.studentProfiles = {}
+    mockAttendanceRecords([])
+  })
+
+  const notDoneButton = () => screen.queryByRole('button', { name: 'Not done' })
+  const assignedButton = () => screen.queryByRole('button', { name: 'Assigned & graded' })
+  const panel = id => document.querySelector(`[data-testid="${id}"]`)
+
+  it('replaces the Homework / Notes tab', () => {
+    render(<AttendancePage />)
+    expect(screen.queryByRole('tab', { name: 'Homework / Notes' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Homework' })).toBeInTheDocument()
+  })
+
+  it('opens an admin on homework set and graded, with not done one click away', () => {
+    render(<AttendancePage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework' }))
+    expect(screen.getByTestId('homework-assignments')).toBeVisible()
+    expect(assignedButton()).toHaveAttribute('aria-pressed', 'true')
+    expect(notDoneButton()).toHaveAttribute('aria-pressed', 'false')
+    expect(panel('tabpanel-homework-log')).not.toBeInTheDocument()
+
+    fireEvent.click(notDoneButton())
+    expect(panel('tabpanel-homework-log')).toBeVisible()
+    expect(screen.getByTestId('homework-assignments')).not.toBeVisible()
+  })
+
+  // Views stay mounted once opened, like the page's tabs: an unsaved homework
+  // draft or defaulter list must survive switching.
+  it('keeps both views mounted when switching back', () => {
+    render(<AttendancePage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework' }))
+    fireEvent.click(notDoneButton())
+    fireEvent.click(assignedButton())
+    expect(screen.getByTestId('homework-assignments')).toBeVisible()
+    expect(panel('tabpanel-homework-log')).toBeInTheDocument()
+    expect(panel('tabpanel-homework-log')).not.toBeVisible()
+  })
+
+  it('lets every teacher set homework, but shows not done only with the permission', () => {
+    mockMode.value = 'teacher'
+    render(<AttendancePage email="asha@lws.com" />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework' }))
+    expect(screen.getByTestId('homework-assignments')).toHaveTextContent('assignments for asha@lws.com')
+    expect(notDoneButton()).not.toBeInTheDocument()
+    expect(assignedButton()).not.toBeInTheDocument()
+    expect(panel('tabpanel-homework-log')).not.toBeInTheDocument()
+  })
+
+  it('gives a teacher with the permission both views', () => {
+    mockMode.value = 'teacher'
+    render(<AttendancePage canFileLogs email="asha@lws.com" />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Homework' }))
+    expect(screen.getByTestId('homework-assignments')).toBeVisible()
+    fireEvent.click(notDoneButton())
+    expect(panel('tabpanel-homework-log')).toBeVisible()
   })
 })

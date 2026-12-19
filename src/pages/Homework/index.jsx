@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import useStore from '../../store/useStore'
 import { useMode } from '../../context/ModeContext'
-import { PageHeader, Card, Badge, EmptyState, Alert } from '../../components/ui'
+import { Card, Badge, EmptyState, Alert } from '../../components/ui'
 import { getSession } from '../../store/slices/session'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { assignmentState } from '../../lib/assignments/status'
@@ -18,9 +18,10 @@ const STATE_BADGE = {
 // A held grade (handwriting check) is handed in, just not released.
 const HANDED_IN = new Set(['submitted', 'held', 'graded'])
 
-// Homework with uploaded answers (2026-10-12). Separate from Attendance →
-// Homework, which records who DIDN'T do their homework for the parent WhatsApp;
-// this is where homework is set, handed in and graded.
+// Homework with uploaded answers (2026-10-12): where homework is set, handed in
+// and graded. Rendered as Attendance → Homework → Assigned & graded since
+// 2026-12-20, beside Not done (the separate log of who DIDN'T do their homework,
+// for the parent WhatsApp) — so it carries no page title of its own.
 //
 // A teacher sees and edits only what they set (the database enforces the
 // writes); an admin sees everything. Online only: files live in Supabase
@@ -77,11 +78,12 @@ export default function HomeworkPage({ email: emailProp }) {
 
   return (
     <div>
-      <PageHeader
-        title="Homework"
-        sub="Set homework with a question paper and a deadline. Students upload photos or a PDF of their answers, and see their marks once graded."
-        actions={<button className="btn btn-primary text-[13px]" onClick={() => setEditing('new')}>+ New homework</button>}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+        <p className="text-[13px] text-ink-3 max-w-xl">
+          Set homework with a question paper and a deadline. Students upload photos or a PDF of their answers, and see their marks once graded.
+        </p>
+        <button className="btn btn-primary text-[13px]" onClick={() => setEditing('new')}>+ New homework</button>
+      </div>
       {error && <Alert type="error">{error}</Alert>}
 
       {loaded && visible.length === 0 ? (

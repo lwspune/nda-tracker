@@ -11,6 +11,7 @@ import LateMarkingWidget from './LateMarkingWidget'
 import AttendanceReportCard from './AttendanceReportCard'
 import LectureLogTab from './LectureLogTab'
 import HomeworkLogTab from './HomeworkLogTab'
+import HomeworkPage from '../Homework'
 import HostelTab from './HostelTab'
 import HolidaysTab from './HolidaysTab'
 import LateNotificationPreviewModal from './LateNotificationPreviewModal'
@@ -63,8 +64,11 @@ function buildStudentStats(records, lwsIdToName) {
 // ── page ─────────────────────────────────────────────────────
 
 // canFileLogs — a teacher holding the "Lecture log & homework" permission
-// (Settings → Teachers). Opens those two tabs without their send buttons.
-export default function AttendancePage({ canFileLogs = false }) {
+// (Settings → Teachers). Opens the lecture log and Homework → Not done,
+// without their send buttons.
+// email — the signed-in teacher's, handed on to Homework → Assigned & graded,
+// which shows a teacher only the homework they set.
+export default function AttendancePage({ canFileLogs = false, email }) {
   const studentProfiles  = useStore(s => s.studentProfiles)
   const importAttendance = useStore(s => s.importAttendance)
   const setActiveStudent = useStore(s => s.setActiveStudent)
@@ -80,6 +84,9 @@ export default function AttendancePage({ canFileLogs = false }) {
   const mode = useMode()
   const isAdmin = mode === 'admin'
   const showLogs = isAdmin || (mode === 'teacher' && canFileLogs)
+  // Every teacher sets homework for their own batches, so the Homework tab is
+  // not behind the logs permission; only its Not done view is.
+  const showHomework = isAdmin || mode === 'teacher'
 
   const [consecutiveDays, setConsecutiveDays] = useState(3)
   const [records,         setRecords]         = useState([])
@@ -97,6 +104,14 @@ export default function AttendancePage({ canFileLogs = false }) {
   function openTab(id) {
     setActiveTab(id)
     setVisitedTabs(prev => (prev.has(id) ? prev : new Set(prev).add(id)))
+  }
+  // The Homework tab's two views follow the same mount-once rule: an unsaved
+  // homework draft or defaulter list must survive switching between them.
+  const [homeworkView, setHomeworkView] = useState('assigned')
+  const [visitedHomeworkViews, setVisitedHomeworkViews] = useState(() => new Set(['assigned']))
+  function openHomeworkView(id) {
+    setHomeworkView(id)
+    setVisitedHomeworkViews(prev => (prev.has(id) ? prev : new Set(prev).add(id)))
   }
   const fileInputRef = useRef(null)
 
@@ -410,16 +425,16 @@ export default function AttendancePage({ canFileLogs = false }) {
             Lecture log
           </button>
         )}
-        {showLogs && (
+        {showHomework && (
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'homework-log'}
-            onClick={() => openTab('homework-log')}
+            aria-selected={activeTab === 'homework'}
+            onClick={() => openTab('homework')}
             className={`px-4 py-2.5 text-[13px] font-semibold min-h-[44px] border-b-2 transition-colors
-              ${activeTab === 'homework-log' ? 'border-accent text-accent' : 'border-transparent text-ink-3 hover:text-ink'}`}
+              ${activeTab === 'homework' ? 'border-accent text-accent' : 'border-transparent text-ink-3 hover:text-ink'}`}
           >
-            Homework / Notes
+            Homework
           </button>
         )}
         {mode === 'admin' && (
@@ -454,9 +469,36 @@ export default function AttendancePage({ canFileLogs = false }) {
           <LectureLogTab onSend={isAdmin ? handleSendLectureMiss : undefined} />
         </div>
       )}
-      {showLogs && visitedTabs.has('homework-log') && (
-        <div role="tabpanel" data-testid="tabpanel-homework-log" hidden={activeTab !== 'homework-log'}>
-          <HomeworkLogTab onSend={isAdmin ? handleSendHomework : undefined} />
+      {/* Homework set and graded, plus the not-done log for the parent
+          WhatsApp. A teacher without the logs permission gets the first view
+          alone, so no switch. */}
+      {showHomework && visitedTabs.has('homework') && (
+        <div role="tabpanel" data-testid="tabpanel-homework" hidden={activeTab !== 'homework'}>
+          {showLogs && (
+            <div role="group" aria-label="Homework view"
+                 className="inline-flex rounded-lg border border-border overflow-hidden mb-4">
+              <button
+                type="button"
+                onClick={() => openHomeworkView('assigned')}
+                aria-pressed={homeworkView === 'assigned'}
+                className={`px-4 py-2 text-[12px] font-semibold min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${homeworkView === 'assigned' ? 'bg-accent text-black' : 'text-ink-3 hover:text-ink'}`}
+              >Assigned &amp; graded</button>
+              <button
+                type="button"
+                onClick={() => openHomeworkView('not-done')}
+                aria-pressed={homeworkView === 'not-done'}
+                className={`px-4 py-2 text-[12px] font-semibold min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent border-l border-border ${homeworkView === 'not-done' ? 'bg-accent text-black' : 'text-ink-3 hover:text-ink'}`}
+              >Not done</button>
+            </div>
+          )}
+          <div data-testid="homework-view-assigned" hidden={homeworkView !== 'assigned'}>
+            <HomeworkPage email={email} />
+          </div>
+          {showLogs && visitedHomeworkViews.has('not-done') && (
+            <div data-testid="tabpanel-homework-log" hidden={homeworkView !== 'not-done'}>
+              <HomeworkLogTab onSend={isAdmin ? handleSendHomework : undefined} />
+            </div>
+          )}
         </div>
       )}
       {mode === 'admin' && visitedTabs.has('hostel') && (

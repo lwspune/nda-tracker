@@ -181,3 +181,17 @@ describe('Sidebar — Teachers / My Page', () => {
     expect(state.setActivePage).toHaveBeenCalledWith('myPage')
   })
 })
+
+// Homework moved into Attendance → Homework (2026-12-20): set & graded and
+// not done sit together there, so the sidebar no longer has its own page.
+describe('Sidebar — no Homework page', () => {
+  beforeEach(() => {
+    state.activePage = 'dashboard'
+    state.isSuperadmin = false
+  })
+
+  it.each(['admin', 'teacher'])('shows %s no Homework link', mode => {
+    renderAs(mode)
+    expect(screen.queryAllByRole('button', { name: /homework/i })).toHaveLength(0)
+  })
+})
