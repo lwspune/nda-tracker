@@ -12,6 +12,11 @@ vi.mock('../batchSupabase', () => ({
 }))
 beforeEach(() => mockCascade.mockClear())
 
+// A stand-in client, so the cascade test does not depend on .env.local: without
+// it the real module exports null and the cascade received null (2026-12-19).
+const mockClient = vi.hoisted(() => ({ from: vi.fn() }))
+vi.mock('../../../lib/supabase', () => ({ supabase: mockClient }))
+
 // Compose configSlice with the syllabus + timetable slices so the cascade
 // behaviour (renameBatch / deleteBatch / renameBranch) can be exercised
 // against a realistic store, not a mock.
@@ -383,7 +388,7 @@ describe('renameBatch', () => {
     const { slice } = makeStore()
     slice.addSyllabusBatch('OldName')
     slice.renameBatch('OldName', 'NewName')
-    expect(mockCascade).toHaveBeenCalledWith(expect.anything(), 'OldName', 'NewName')
+    expect(mockCascade).toHaveBeenCalledWith(mockClient, 'OldName', 'NewName')
   })
 
   it('does NOT fire the cascade for a no-op rename (oldName equals newName)', () => {
