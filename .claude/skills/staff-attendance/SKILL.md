@@ -22,8 +22,9 @@ Rules:
   (magnifier) button, read. Never Add / Edit / Delete / Print / SMS / Email,
   never Apply Leave. The ⋮ menu and the name link are safe; the Full View page
   has a **Delete Employee** link — do not go near it.
-- The owner is signed in to EIS in Chrome. If you see a login form, stop and
-  ask them to sign in. Never type a password.
+- The owner is signed in to EIS in Chrome. On a sign-in form, press Login only
+  when the browser has already filled it; an empty form, an OTP or a CAPTCHA
+  → stop and ask them to sign in. Never type or read a password.
 - Keep tool output small: extract with the snippet below, not screenshots.
 - The pull file holds staff names and emails: write it to the session
   scratchpad, never into the repo, and delete it after the save.
@@ -63,39 +64,76 @@ earlier start costs only time.
 
 ## 2. Each branch: LWS Pune, then APJSCH
 
-1. Open `https://eisdigital.com/cloud/ezeon/index`. The "Institute Branches"
-   box shows LWS and APJSCH; the ticked one is current. Click the other tile to
-   switch. **Switch back to LWS at the end of the pull.**
+1. Open `https://eisdigital.com/cloud/ezeon/index`. If it lands on **Session
+   Expired - 408**, its "Please Login" button opens the sign-in page; follow
+   update-data's sign-in rule (press Login only when the browser has already
+   filled the form; never type or read a password; an empty form, OTP or
+   CAPTCHA → stop and ask). The "Institute Branches" box shows LWS and APJSCH:
+   the **"Current Branch"** mark sits on the current one, and while APJSCH is
+   current the page also shows a **"Back to Main Branch"** link. Click the
+   other tile (`find` "apjsch APJ1618" / "lws Pune", click by ref) to switch.
+   **Switch back to LWS at the end of the pull** (the "Back to Main Branch" link
+   is then gone).
 2. HRM → **Employee List** (`/cloud/ezeon/employeeSearch`). Read the list with
    `javascript_tool`. The data rows carry extra leading cells, so find the code
    cell, not a fixed column; the page shows 25 rows (`select[name=pagingRow]`),
-   so check the count is under that:
+   so check the count is under that. The snippet also reads each person's EIS
+   `employeeId` out of their name link, which step 3 uses:
 
    ```js
    (() => { const out = []; document.querySelectorAll('tr').forEach(r => {
      const c = [...r.cells].map(x => x.innerText.replace(/\s+/g, ' ').trim())
-     const i = c.findIndex(v => /^EMP\d+$/.test(v))
-     if (i >= 0) out.push(c[i] + '|' + c[i + 1] + '|' + c[c.length - 2]) })
-     return { n: out.length, all: out } })()
+     const i = c.findIndex(v => /^EMP\d+$/.test(v)); if (i < 0) return
+     const h = [...r.querySelectorAll('a')].map(a => (a.getAttribute('href') || '') + (a.getAttribute('onclick') || ''))
+       .find(s => /employeeFullView/.test(s)) || ''
+     const id = /(\d{4,})/.exec(h.split('employeeFullView')[1] || '')?.[1]
+     out.push([c[i], c[i + 1], c[c.length - 2], id].join('|')) })
+     return { n: out.length, all: out.join(' / ') } })()
    ```
 
-   Keep **every** row (`code|name|role`); the role goes into the pull file as
-   EIS shows it. If `n` is 25, raise the page size (`pagingRow`) and read again
-   before trusting the list. One person can be on both branches' lists (same
-   name and code); pull each branch's page.
-3. For each employee (one `browser_batch` per person, 2–3 s waits between
-   steps):
-   1. Click their name link (JS: the `<a>` whose text is the name) → *Employee
-      Full View*. Read **Login Id** (the cell under the "Login Id" header; often
-      blank for non-Faculty, which is fine: only Faculty are matched by it) and
-      the Emp Code (title "Employee Full View - … (EMP34)").
-   2. Click the **Punches** link on that page (not "Punch Monitor").
+   Keep **every** row (`code|name|role|employeeId`) except the owner's
+   left-out list above; the role goes into the pull file as EIS shows it. If
+   `n` is 25, raise the page size (`pagingRow`) and read again before trusting
+   the list. One person can be on both branches' lists, usually under a
+   different code and id; pull each branch's page. **Two people can share a
+   code within one branch** (LWS EMP4 and EMP11 on 2026-12-19): the save
+   refuses a shared staff code, so report it rather than guessing.
+3. For each employee, these four steps. Put **three employees in one
+   `browser_batch`** (12 steps plus 3 s waits); it took 34 employees about
+   12 batches on 2026-12-19. No need to go back to the list between people:
+   `doAction` works from any EIS page.
+   1. Open their *Employee Full View* directly:
+      `doAction('../ezeon/employeeFullView','employeeId',<employeeId>); 'ok'`
+   2. Read **Login Id** (the cell under the "Login Id" header; for non-Faculty
+      it is often a phone number or blank, which is fine: only Faculty are
+      matched by it), keep it in `sessionStorage` (the next page load wipes JS
+      variables), and click the **Punches** link (not "Punch Monitor"):
+
+      ```js
+      (() => { const hd = [...document.querySelectorAll('th,td')].find(c => c.innerText.trim() === 'Login Id')
+        let login = ''; if (hd) { const idx = [...hd.parentElement.cells].indexOf(hd), next = hd.parentElement.nextElementSibling
+          login = next && next.cells[idx] ? next.cells[idx].innerText.trim() : '' }
+        sessionStorage.setItem('__login', login)
+        ;[...document.querySelectorAll('a')].find(a => a.innerText.trim() === 'Punches').click()
+        return document.title })()
+      ```
    3. On *Punch Monitor Detail*: set `[name=dateFrom]` / `[name=dateTo]`
       (DD/MM/YYYY) by JS and click `button.search-btn`. **Not** the first
       magnifier on the page: that is the header's site search.
-   4. Run the extraction snippet below. Check `hdrOk`, `from`/`to`, and that `n`
-      equals EIS's own "Present N". "Record not available" (`notAvail`, `n` 0)
-      is a real zero: no swipes in the range, saved as such.
+   4. Run the extraction snippet below (add `login: sessionStorage.getItem('__login')`
+      to what it returns). Check `hdrOk`, `from`/`to`, and that `n` equals
+      EIS's own "Present N". "Record not available" (`notAvail`, `n` 0) is a
+      real zero: no swipes in the range, saved as such. APJSCH showed no swipes
+      for anyone in both the Nov–Dec 8 and Dec 1–19 pulls, so an all-empty APJSCH
+      is normal, not a broken search.
+
+   Write each batch's results to the scratchpad as you go (one line per
+   person), so a failure part-way loses nothing.
+
+   **Return an object from every snippet, never a `key=value ...; ...` string:**
+   the Chrome tool withholds output that looks like a cookie
+   (`[BLOCKED: Cookie/query string data]`), and a link's raw `href` with a
+   query string is withheld the same way.
 
 ### Extraction snippet (Punch Monitor Detail page)
 
