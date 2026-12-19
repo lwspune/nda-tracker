@@ -28,6 +28,20 @@ Rules:
 - The pull file holds staff names and emails: write it to the session
   scratchpad, never into the repo, and delete it after the save.
 
+### Left out of the pull (owner, 2026-12-19)
+
+Do not read these people's pages and do not put them in the pull file, so they
+never reach the dry run. Match **name and code together**: both codes are
+shared with someone who IS pulled.
+
+| Branch | Code | Name (EIS) | Role | Why |
+|---|---|---|---|---|
+| LWS Pune | EMP11 | Mr. Suraj Gurav | Faculty | No teacher record. (Shreepad Kulkarni, Accountant, is also EMP11: pull him.) |
+| LWS Pune | EMP4 | Mr. Vikas Yadav | Manager | EIS gives him the same code as Ravi Nagpurkar. (Ravi, Manager, is the EMP4 that is pulled.) |
+
+Name them in the report as "left out (owner's list)". Only the owner takes
+someone off this list. Anyone else who causes a problem is still a problem.
+
 ## 1. Range
 
 One range per branch, used for every employee on that branch: from the
