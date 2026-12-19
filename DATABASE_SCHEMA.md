@@ -25,8 +25,9 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | Mentorship | `mentor_assignments`, `mentor_nudges` | 86 + 0 |
 | **Fees (superadmin-only)** | `student_fee_plans`, `fee_installments`, `fee_payments` · `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes` | 0 + 0 + 0 (2026-09-10) · reminders tables new 2026-12-16 |
 | **Teachers page (superadmin + own row)** | `teacher_attendance`, `teacher_attendance_pulls`, `teacher_eis_links`, `teacher_leaves` | 45 + 6 + 6 + 0 (new 2026-12-08) |
+| **Other staff (superadmin-only)** | `staff_members`, `staff_attendance`, `staff_attendance_pulls` | new 2026-12-19, §12b |
 
-43 tables (live count, 2026-12-16). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27), plus the **Teachers page** tables (superadmin reads all, a teacher reads only their own rows; no browser writes — 2026-12-08, §12). `teacher_calendar_blocks` has no public policy (service-role only).
+46 tables (live count, 2026-12-19). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27), plus the **Teachers page** tables (superadmin reads all, a teacher reads only their own rows; no browser writes — 2026-12-08, §12). `teacher_calendar_blocks` has no public policy (service-role only).
 
 ---
 
@@ -710,6 +711,38 @@ All four are `SECURITY DEFINER` with `search_path = ''`.
 
 ---
 
+## 12b. Other staff — EIS in/out for employees who are not teachers (2026-12-19)
+
+The same EIS pull reads every employee; Faculty go to §12, everyone else (Manager, Marketing, Admin, Operator, Accountant, Employee) lands here and shows under **Other staff** on the Teachers page. Migrations `20261219114116_staff_attendance_1_tables.sql` and `20261219120100_staff_attendance_2_replace.sql` (split because the Supabase connector declines function bodies containing DELETE); behaviour check `supabase/tests/staff_attendance.sql` (one rolled-back DO block, ends `STAFF_ATTENDANCE_CHECKS_PASSED`).
+
+Kept apart from `teacher_attendance` on purpose: a teacher is a `timetableTeachers[]` record with a sign-in that reads its own rows; staff have no record, no sign-in, no leave and no lectures. They are known only by **branch + EIS employee code** (codes are per institute, so the branch is part of every key).
+
+- **Superadmin-only read.** `SELECT` granted to `authenticated`, policy `app_metadata.role = 'superadmin'` on all three; a plain admin and every teacher read nothing.
+- **No browser writes.** Only `staff_attendance_replace` writes, `service_role` only.
+- Same three rules as §12 otherwise: first swipe in, last out, one swipe = in only (CHECKs); the pull records its range so *No punch* ≠ *Not pulled yet*; a pull replaces its range.
+
+### `staff_members` — one row per employee the pull has seen
+
+PK `(branch, emp_code)` · `name` (NOT NULL, non-blank) · `role` (EIS's Role, nullable) · `updated_at`. `name` and `role` are EIS's, refreshed by every pull.
+
+### `staff_attendance` — one row per (employee, day) with at least one swipe
+
+PK `(branch, emp_code, date)`, FK `(branch, emp_code)` → `staff_members`. `punches time[]` (≥ 1) · `in_time` (CHECK `= punches[1]`) · `out_time` (CHECK NULL **iff** one swipe, else `= punches[last]`) · `eis_status` · `pulled_at`. Index `(date)`.
+
+### `staff_attendance_pulls` — which dates each pull looked at
+
+`id` uuid PK · `branch` · `emp_code` (FK → `staff_members`) · `from_date` / `to_date` (CHECK forwards) · `pulled_at` · `pulled_by` (`'eis-pull'`). Index `(branch, emp_code, to_date)`. The next pull per branch starts at the **earlier** of this table's and `teacher_attendance_pulls`' `max(to_date)` (2026-12-01 when either is empty) — one range per branch, since one pass reads everyone.
+
+### Function
+
+| Function | Who | What |
+|---|---|---|
+| `staff_attendance_replace(p_branch, p_emp_code, p_name, p_role, p_from, p_to, p_days, p_pulled_by)` | `service_role` only | One transaction: upserts the member (refreshing name/role), deletes that branch+code+range, inserts each day (refuses one outside the range or with no swipes, 22023), records the pull. Returns the days written. Called by `npm run staff:save` |
+
+`SECURITY DEFINER`, `search_path = ''`.
+
+---
+
 ## FK graph
 
 ```
@@ -741,6 +774,9 @@ All four are `SECURITY DEFINER` with `search_path = ''`.
   teacher_calendar_blocks ← no FKs (teacher_id is text; lives in faculty_state JSONB)
   mentor_nudges (event log) ← no FKs (flat append-only; teacher_id/lws_id are text)
   teacher_attendance, teacher_attendance_pulls, teacher_eis_links, teacher_leaves ← no FKs (teacher_id lives in faculty_state JSONB)
+  staff_members (branch, emp_code)
+    ├── staff_attendance        (FK branch, emp_code)
+    └── staff_attendance_pulls  (FK branch, emp_code)
 ```
 
 ---
@@ -765,6 +801,7 @@ All four are `SECURITY DEFINER` with `search_path = ''`.
 | **`student_fee_plans`, `fee_installments`, `fee_payments`, `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes`** | ✓ | **Superadmin only** — same `app_metadata` predicate, one `fees_superadmin_all` policy each. The plain admin login is excluded by design. The four reminder tables also admit **fee collection staff** (`is_fee_staff()`: read, plus inserting their own call notes). See §11. |
 | **`teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves`** | ✓ | **Read only, superadmin or own** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin' OR teacher_id = current_teacher_id())`. No write policy and no write grant: leave goes through `teacher_leave_*`, the pull through the service-role-only `teacher_attendance_replace`. A plain admin (no role claim) reads nothing. See §12. |
 | **`teacher_eis_links`** | ✓ | **No grant to anon/authenticated** — the save script (service role) only. |
+| **`staff_members`, `staff_attendance`, `staff_attendance_pulls`** | ✓ | **Read only, superadmin only** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin')`; teachers and the plain admin read nothing. Written only by the service-role-only `staff_attendance_replace`. See §12b. |
 | **`teacher_calendar_blocks`** | ✓ | **No public policy** — anon/authenticated denied; only the service-role client (`api/sync-calendar.js`) reaches it. |
 | `mentor_assignments`, `mentor_nudges` | ✓ | Authenticated only (`faculty_rw`). The cron send path reads/writes via the service-role client (no user session). |
 | `student_logins` | ✓ | **Authenticated read only** (`authenticated can read`). Deliberately **no insert policy** — the sole writer is `api/student-login.js` via the service role, which bypasses RLS. Fixed 2026-08-11. |

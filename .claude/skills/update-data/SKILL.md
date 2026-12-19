@@ -1,13 +1,13 @@
 ---
 name: update-data
-description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), checks student status against EIS's student lists, and reports today's fee reminders for the owner to send. Attendance and new-student import will be added here later.
+description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), checks student status against EIS's student lists, pulls staff attendance (teachers and other staff) from EIS, and reports today's fee reminders for the owner to send. Student attendance and new-student import will be added here later.
 ---
 
 # Update data
 
-Today this does fees and a student-status check. Attendance and new-student
-import are planned for this routine but not built: say so in the report, do not
-improvise them.
+Today this does fees, a student-status check and staff attendance. Student
+attendance and new-student import are planned for this routine but not built:
+say so in the report, do not improvise them.
 
 ## Rules that do not bend
 
@@ -121,7 +121,21 @@ EIS but is Active here would still get fee reminders.
      the ids only if it grew.
 3. **Batch differences are not checked**: the owner edits batches by hand.
 
-## 4. Report
+## 4. Staff attendance
+
+Follow the **staff-attendance** skill (`.claude/skills/staff-attendance/SKILL.md`)
+end to end: every employee on both branches, teachers and other staff, over its
+range (per branch, from the earlier of the last teacher and staff pull; the
+first staff pull starts on 2026-12-01). It is the slow step: one Punch Detail
+page per employee.
+
+- If the dry run shows **no problems**, save it (`--apply`) without asking.
+- If it shows **any problem**, do not save: show the owner the dry run and
+  follow that skill's rules (never guess a teacher link).
+- Its output names staff; that is fine in chat (this routine's no-names rule is
+  about fee data), but keep the pull file in the scratchpad and delete it after.
+
+## 5. Report
 
 Query today's picture (counts only) and report in a few lines:
 
@@ -132,11 +146,13 @@ Query today's picture (counts only) and report in a few lines:
 - the call list size (over 90 days late);
 - the student-status check: the counts from step 3, how many Added By names were
   updated, and who, if anyone, was blocked (names in chat);
-- "Attendance and new-student import: not part of this routine yet."
+- staff attendance: the range per branch, teachers and staff saved per branch,
+  and any problem left unsaved;
+- "Student attendance and new-student import: not part of this routine yet."
 
 Then the owner sends from the Fees page (nda-tracker.vercel.app → Fees).
 
-## 5. Clean up
+## 6. Clean up
 
 Leave the EIS exports in Downloads (they are the owner's record). Delete any
 scratch files you made.

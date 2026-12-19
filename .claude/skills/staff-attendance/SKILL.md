@@ -1,15 +1,21 @@
 ---
 name: staff-attendance
-description: Pull teachers' in and out times from EIS into the tracker's Teachers page. Use when the owner says "pull staff attendance", "pull teacher attendance", "update teacher punches" or /staff-attendance. Reads each Faculty member's Punch Detail page in the owner's Chrome (both branches), dry-runs the save, shows the report, then saves.
+description: Pull every employee's in and out times from EIS into the tracker's Teachers page — teachers and other staff. Use when the owner says "pull staff attendance", "pull teacher attendance", "update teacher punches" or /staff-attendance; also run as a step of update-data. Reads each employee's Punch Detail page in the owner's Chrome (both branches), dry-runs the save, shows the report, then saves.
 ---
 
 # Pull staff attendance from EIS
 
-EIS has no all-staff export: each teacher's swipes are only on their own
-**Punch Detail** page (HRM → Employee List → the teacher → Punch Detail). So the
-pull is you, in the owner's Chrome (Claude in Chrome), one Faculty member at a
-time. Everything you read goes into one JSON file; `npm run staff:save` decides
-what to save (`src/lib/teachers/pullPlan.js`, tested) and writes it.
+EIS has no all-staff export: each employee's swipes are only on their own
+**Punch Detail** page (HRM → Employee List → the employee → Punch Detail). So the
+pull is you, in the owner's Chrome (Claude in Chrome), one employee at a time.
+Everything you read goes into one JSON file; `npm run staff:save` decides what
+to save (`src/lib/teachers/pullPlan.js`, tested) and writes it.
+
+**Every employee is pulled, whatever their role** (owner, 2026-12-19). Faculty
+are saved to their teacher record (Teachers page, with leave and lectures);
+everyone else — Manager, Marketing, Admin, Operator, Accountant, Employee — is
+saved as **staff**, known by branch + EIS employee code, shown under "Other
+staff" on the Teachers page (superadmin only: in/out per day, nothing else).
 
 Rules:
 - **Read only in EIS.** Open pages, set the two date boxes, press the search
@@ -24,15 +30,22 @@ Rules:
 
 ## 1. Range
 
-From the last pull's end date (read that day again: a pull taken during the
-day caught it part-way, before the evening swipes) to today. Find it:
+One range per branch, used for every employee on that branch: from the
+**earlier** of the teachers' and the staff's last pull end (read that day
+again: a pull taken during the day caught it part-way, before the evening
+swipes) to today. Find it:
 
 ```sql
-select branch, max(to_date) from teacher_attendance_pulls group by branch;
+select b.branch,
+       least(coalesce((select max(to_date) from teacher_attendance_pulls t where t.branch = b.branch), date '2026-12-01'),
+             coalesce((select max(to_date) from staff_attendance_pulls  s where s.branch = b.branch), date '2026-12-01')) as from_date
+  from (values ('LWS Pune'), ('APJ')) b(branch);
 ```
 
-No rows = first pull: use the 1st of last month. A re-pull of days already
-saved is harmless (each range is replaced, not added to).
+A side that was never pulled starts on **2026-12-01** (the staff pulls began
+that month). A re-pull of days already saved is harmless (each range is
+replaced, not added to), so reading the teachers again from the staff's
+earlier start costs only time.
 
 ## 2. Each branch: LWS Pune, then APJSCH
 
@@ -49,15 +62,18 @@ saved is harmless (each range is replaced, not added to).
      const c = [...r.cells].map(x => x.innerText.replace(/\s+/g, ' ').trim())
      const i = c.findIndex(v => /^EMP\d+$/.test(v))
      if (i >= 0) out.push(c[i] + '|' + c[i + 1] + '|' + c[c.length - 2]) })
-     return { n: out.length, faculty: out.filter(x => x.endsWith('|Faculty')) } })()
+     return { n: out.length, all: out } })()
    ```
 
-   Keep only **Role = Faculty**. One person can be on both branches' lists
-   (same name and code); pull each branch's page.
-3. For each Faculty member (one `browser_batch` per person, 2–3 s waits between
+   Keep **every** row (`code|name|role`); the role goes into the pull file as
+   EIS shows it. If `n` is 25, raise the page size (`pagingRow`) and read again
+   before trusting the list. One person can be on both branches' lists (same
+   name and code); pull each branch's page.
+3. For each employee (one `browser_batch` per person, 2–3 s waits between
    steps):
    1. Click their name link (JS: the `<a>` whose text is the name) → *Employee
-      Full View*. Read **Login Id** (the cell under the "Login Id" header) and
+      Full View*. Read **Login Id** (the cell under the "Login Id" header; often
+      blank for non-Faculty, which is fine: only Faculty are matched by it) and
       the Emp Code (title "Employee Full View - … (EMP34)").
    2. Click the **Punches** link on that page (not "Punch Monitor").
    3. On *Punch Monitor Detail*: set `[name=dateFrom]` / `[name=dateTo]`
@@ -113,7 +129,9 @@ If `hdrOk` is false, EIS changed the page: stop and look.
 ```
 
 `rows` is the compact string split on `;` then `|`; an empty string is `[]`.
-The parser reads columns by header name, so these three are enough.
+The parser reads columns by header name, so these three are enough. `role` is
+the Employee List's Role cell verbatim: `Faculty` (any case) goes to a teacher
+record, anything else is staff. `email` may be `""` for staff.
 
 `branch` is what the tracker calls the branch: **"LWS Pune"** for LWS and
 **"APJ"** for APJSCH (check `select distinct branch from students` if unsure).
@@ -124,16 +142,20 @@ The parser reads columns by header name, so these three are enough.
 npm run staff:save -- <pull file>
 ```
 
-Show the owner the dry run: who will be saved (and how they matched), every
-problem, and how many people were skipped as not Faculty. Problems are never
-guessed away:
-- **Matches no teacher / more than one:** ask the owner which teacher record
-  it is, then re-run with `--link="<branch>:<emp code>=<teacher id>"` (the dry
-  run lists the ids). The link is saved, so next time it matches by itself.
-- **Unreadable row / outside the range:** re-open that page and re-extract.
+Show the owner the dry run: the teachers who will be saved (and how they
+matched), the staff, and every problem. Anyone with a problem is saved not at
+all. Problems are never guessed away:
+- **Matches no teacher / more than one** (Faculty only): ask the owner which
+  teacher record it is, then re-run with
+  `--link="<branch>:<emp code>=<teacher id>"` (the dry run lists the ids). The
+  link is saved, so next time it matches by itself. A Faculty member with no
+  teacher record is not turned into staff: the owner decides.
+- **Unreadable row / outside the range / no employee code / in the pull
+  twice:** re-open that page and re-extract.
 
-When the owner is happy: the same command with `--apply`. Then delete the pull
-file and report: teachers saved per branch, days, in-only days, problems left.
+When the owner is happy (or, run from update-data, when the dry run has no
+problems): the same command with `--apply`. Then delete the pull file and
+report: teachers and staff saved per branch, days, in-only days, problems left.
 
 In and out: the first swipe of the day is in, the last is out; one swipe is in
 with no out ("Not punched out"), even a lone evening swipe that EIS labels IN.

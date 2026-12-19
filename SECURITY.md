@@ -164,6 +164,17 @@ For an audit or a data-subject request, the following tables hold student PII:
 | `class_reports`, `student_plans` | `student_name`, free-text plan body (may contain quoted PII) |
 | `faculty_state.data.studentProfiles` | Cached subset of `students` (re-overwritten on each admin load). Should be considered stale-PII. |
 
+**Staff PII** (employees, from the EIS pull):
+
+| Table | PII columns | Who reads |
+|---|---|---|
+| `teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves` | `teacher_id`, swipe times, leave reasons | superadmin, and the teacher their own rows |
+| `teacher_eis_links` | `emp_code`, `eis_name` | service role only |
+| `staff_members` (2026-12-19) | `name`, `role`, `emp_code` | superadmin only |
+| `staff_attendance`, `staff_attendance_pulls` (2026-12-19) | swipe times per day | superadmin only |
+
+The pull file the staff-attendance skill builds holds staff names and emails: session scratchpad only, never the repo, deleted after the save. To remove a staff member: delete their `staff_attendance` and `staff_attendance_pulls` rows, then the `staff_members` row (FKs, no cascade); a later pull adds them back while EIS still lists them.
+
 **Data flow for a student delete request:**
 
 1. `DELETE FROM students WHERE lws_id = '<id>'` — cascades clear `student_batches`, `student_attendance`, `student_logins`. `student_plans.lws_id` is `ON DELETE SET NULL` so plan history persists with the student's name retained in `student_name`. Decide explicitly whether to also delete plan history.
