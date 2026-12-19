@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   feeDataFreshness, buildFeesSummary, maskMobile, describeReminder, AGE_BUCKETS, formatInr, formatInrShort,
-  addedByOptions, matchesAddedBy, defaultAddedBy, addedByOf, ADDED_BY_ALL, ADDED_BY_NONE,
+  addedByOptions, matchesAddedBy, defaultAddedBy, addedByOf, ADDED_BY_ALL, ADDED_BY_NONE, splitLeft,
 } from '../feesView'
 
 const TODAY = '2026-12-16'
@@ -150,5 +150,30 @@ describe('Added by filter', () => {
     const opts = addedByOptions(rows)
     expect(defaultAddedBy(opts, null)).toBe(ADDED_BY_ALL)
     expect(defaultAddedBy(opts, 'Someone Else')).toBe(ADDED_BY_ALL)
+  })
+})
+
+describe('splitLeft', () => {
+  const one = [{ dueDate: '2026-08-01', amount: 1000 }]
+
+  it('puts Block, Quit and Inactive students apart from the current ones', () => {
+    const students = [
+      s('A', 'APJ', one),
+      s('B', 'APJ', one, { accountStatus: 'Block' }),
+      s('C', 'LWS Pune', one, { accountStatus: 'Quit' }),
+      s('D', 'LWS Pune', one, { accountStatus: 'Inactive' }),
+    ]
+    const { current, left } = splitLeft(students)
+    expect(current.map(x => x.lwsId)).toEqual(['A'])
+    expect(left.map(x => x.lwsId)).toEqual(['B', 'C', 'D'])
+  })
+
+  it('keeps a blank or unknown status as current, like the WhatsApp gate', () => {
+    const { current, left } = splitLeft([
+      s('A', 'APJ', one, { accountStatus: '' }),
+      s('B', 'APJ', one, { accountStatus: 'Pending' }),
+    ])
+    expect(current.map(x => x.lwsId)).toEqual(['A', 'B'])
+    expect(left).toEqual([])
   })
 })

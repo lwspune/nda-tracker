@@ -4,6 +4,7 @@
 
 import { daysBetween, DEFAULT_RULES } from './reminders.js'
 import { formatRupees } from './feeMessage.js'
+import { isBlockedStatus } from '../accountStatus.js'
 
 // The send endpoint refuses data older than yesterday; the page says so first.
 export function feeDataFreshness(reportDate, today) {
@@ -75,6 +76,16 @@ export function buildFeesSummary({ students, today, rules = DEFAULT_RULES }) {
     upcoming,
     overdue,
   }
+}
+
+// Students who have left (Block / Quit / Inactive: cancelled admission, batch over)
+// still owe in EIS, but the page leaves them out unless asked (owner, 2026-12-19).
+// Same rule as the WhatsApp gate, so a blank or unknown status stays current.
+export function splitLeft(students) {
+  const current = []
+  const left = []
+  for (const s of students) (isBlockedStatus(s.accountStatus) ? left : current).push(s)
+  return { current, left }
 }
 
 export function maskMobile(m) {

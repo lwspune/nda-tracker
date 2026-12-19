@@ -4,6 +4,7 @@ import { Alert } from '../../components/ui'
 import { fmtDate, fmtTimestamp } from '../../lib/dates'
 import { AGE_BUCKETS, describeReminder, formatInr, maskMobile, addedByOf } from '../../lib/fees/feesView'
 import { addCallNote } from '../../lib/fees/feesData'
+import { isBlockedStatus } from '../../lib/accountStatus'
 
 const TH = 'py-2 px-3 font-semibold'
 const TD = 'py-2 px-3'
@@ -26,6 +27,12 @@ function Table({ head, children, foot }) {
 
 const nameOf = (byId, id) => byId.get(id)?.canonical_name ?? id
 
+// Shown only when the page's "Show students who have left" switch is on.
+function LeftTag({ byId, id }) {
+  if (!isBlockedStatus(byId.get(id)?.account_status)) return null
+  return <span className="badge badge-gray ml-1.5 align-middle">Left</span>
+}
+
 export function UpcomingTab({ rows, byId }) {
   if (!rows.length) return <p className="text-[13px] text-ink-2">No instalments fall due in the next 30 days.</p>
   return (
@@ -33,7 +40,7 @@ export function UpcomingTab({ rows, byId }) {
       {rows.map(r => (
         <tr key={`${r.lwsId}|${r.dueDate}`} className="border-t border-border">
           <td className={TD}>{fmtDate(r.dueDate)}</td>
-          <td className={`${TD} font-semibold`}>{nameOf(byId, r.lwsId)}</td>
+          <td className={`${TD} font-semibold`}>{nameOf(byId, r.lwsId)}<LeftTag byId={byId} id={r.lwsId} /></td>
           <td className={TD}>{byId.get(r.lwsId)?.branch}</td>
           <td className={TD}>{addedByOf(byId, r.lwsId)}</td>
           <td className={TD}>{formatInr(r.amount)}</td>
@@ -83,7 +90,7 @@ export function OverdueTab({ ageing, overdue, byId }) {
         <Table head={['Student', 'Branch', 'Added by', 'Days late', 'Instalments late', 'Owed overdue']}>
           {overdue.map(o => (
             <tr key={o.lwsId} className="border-t border-border">
-              <td className={`${TD} font-semibold`}>{nameOf(byId, o.lwsId)}</td>
+              <td className={`${TD} font-semibold`}>{nameOf(byId, o.lwsId)}<LeftTag byId={byId} id={o.lwsId} /></td>
               <td className={TD}>{byId.get(o.lwsId)?.branch}</td>
               <td className={TD}>{addedByOf(byId, o.lwsId)}</td>
               <td className={TD}>{o.daysLate}</td>
@@ -98,7 +105,6 @@ export function OverdueTab({ ageing, overdue, byId }) {
 }
 
 export function CallListTab({ callList, byId, notes, userEmail, onNoteAdded }) {
-  const [hideBlocked, setHideBlocked] = useState(true)
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -106,8 +112,6 @@ export function CallListTab({ callList, byId, notes, userEmail, onNoteAdded }) {
 
   const lastNote = new Map()
   for (const n of notes) if (!lastNote.has(n.lws_id)) lastNote.set(n.lws_id, n)
-  const blockedCount = callList.filter(c => c.blocked).length
-  const rows = hideBlocked ? callList.filter(c => !c.blocked) : callList
 
   async function save(lwsId) {
     setSaving(true)
@@ -129,21 +133,17 @@ export function CallListTab({ callList, byId, notes, userEmail, onNoteAdded }) {
       <p className="text-[13px] text-ink-2">
         Over 90 days late. No WhatsApp here: someone calls the family, then notes what was agreed.
       </p>
-      <label className="flex items-center gap-2 text-[13px] min-h-[44px]">
-        <input type="checkbox" checked={hideBlocked} onChange={e => setHideBlocked(e.target.checked)} />
-        Hide blocked / quit ({blockedCount})
-      </label>
       {error && <Alert type="error">{error}</Alert>}
       <Table head={['Student', 'Branch', 'Added by', 'Days late', 'Owed overdue', 'Last note', 'Action']}>
-        {rows.map(c => {
+        {callList.map(c => {
           const name = nameOf(byId, c.lwsId)
           const note = lastNote.get(c.lwsId)
           return (
             <tr key={c.lwsId} className="border-t border-border align-top">
               <td className={TD}>
-                <div className="font-semibold">{name}</div>
+                <div className="font-semibold">{name}<LeftTag byId={byId} id={c.lwsId} /></div>
                 <div className="text-[11.5px] text-ink-2">
-                  {c.instalments} instalment{c.instalments === 1 ? '' : 's'} late{c.blocked ? ' · blocked/quit' : ''}
+                  {c.instalments} instalment{c.instalments === 1 ? '' : 's'} late
                 </div>
               </td>
               <td className={TD}>{byId.get(c.lwsId)?.branch}</td>

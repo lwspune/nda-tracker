@@ -358,3 +358,81 @@ describe('FeesPage — link for the fee collection staff', () => {
     expect(screen.getByText(/\/fees$/)).toBeInTheDocument()
   })
 })
+
+describe('FeesPage — students who have left', () => {
+  // 5: blocked, 137 days late (LWS Pune). 6: quit, due in 5 days (APJ).
+  const withLeft = (over = {}) => data({
+    students: [
+      ...data().students,
+      student(5, { branch: 'LWS Pune', account_status: 'Block' }),
+      student(6, { account_status: 'Quit' }),
+    ],
+    dues: [
+      ...data().dues,
+      { lws_id: 'LWS-5', due_date: '2026-08-01', amount: 40000 },
+      { lws_id: 'LWS-6', due_date: '2026-12-21', amount: 9000 },
+    ],
+    ...over,
+  })
+  const toggle = () => screen.getByRole('checkbox', { name: /show students who have left/i })
+  const tileSub = (label) => screen.getByText(label).parentElement.textContent
+
+  beforeEach(() => { mockLoad.mockResolvedValue(withLeft()) })
+
+  it('leaves them off the tiles and every list by default, and says how many', async () => {
+    await renderLoaded()
+    expect(toggle()).not.toBeChecked()
+    expect(toggle().closest('label').textContent).toMatch(/\(2\)/)
+    expect(tileSub('Overdue over 90 days')).toMatch(/1 students?/)
+    expect(tileSub('Due in next 15 days')).toMatch(/1 students?/)
+    fireEvent.click(screen.getByRole('tab', { name: /^overdue/i }))
+    const list = screen.getByRole('region', { name: /every overdue student/i })
+    expect(within(list).getByText(/every overdue student \(2\)/i)).toBeInTheDocument()
+    expect(within(list).queryByText('Student 5')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: /upcoming/i }))
+    expect(screen.queryByText('Student 6')).toBeNull()
+  })
+
+  it('shows them, marked Left, when asked', async () => {
+    await renderLoaded()
+    fireEvent.click(toggle())
+    expect(tileSub('Overdue over 90 days')).toMatch(/2 students/)
+    fireEvent.click(screen.getByRole('tab', { name: /^overdue/i }))
+    const row = within(screen.getByRole('region', { name: /every overdue student/i })).getByText('Student 5').closest('tr')
+    expect(within(row).getByText('Left')).toBeInTheDocument()
+    const current = screen.getByText('Student 3').closest('tr')
+    expect(within(current).queryByText('Left')).toBeNull()
+  })
+
+  it('uses the one page switch on the call list too, with no switch of its own', async () => {
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /call list/i }))
+    expect(screen.queryByRole('checkbox', { name: /hide blocked/i })).toBeNull()
+    expect(screen.getByRole('tab', { name: /call list \(1\)/i })).toBeInTheDocument()
+    expect(screen.queryByText('Student 5')).toBeNull()
+    fireEvent.click(toggle())
+    expect(screen.getByRole('tab', { name: /call list \(2\)/i })).toBeInTheDocument()
+    const row = screen.getByText('Student 5').closest('tr')
+    expect(within(row).getByText('Left')).toBeInTheDocument()
+  })
+
+  it('never offers them a WhatsApp reminder, even when shown', async () => {
+    await renderLoaded()
+    fireEvent.click(toggle())
+    const before = screen.getByRole('region', { name: /before the due date/i })
+    expect(within(before).queryByText('Student 6')).toBeNull()
+  })
+
+  it('counts only the left students in the chosen branch', async () => {
+    await renderLoaded()
+    fireEvent.change(screen.getByLabelText('Branch'), { target: { value: 'APJ' } })
+    expect(toggle().closest('label').textContent).toMatch(/\(1\)/)
+  })
+
+  it('keeps their past reminders in the log', async () => {
+    mockLoad.mockResolvedValue(withLeft({ reminders: [{ id: 'r9', lws_id: 'LWS-5', due_date: '2026-08-01', step: 'overdue-4', kind: 'overdue', amount: 40000, recipient_role: 'parent', mobile: '919123456705', sent_on: '2026-08-25', status: 'sent', created_at: '2026-08-25T04:00:00Z' }] }))
+    await renderLoaded()
+    fireEvent.click(screen.getByRole('tab', { name: /reminder log/i }))
+    expect(screen.getByText('Student 5')).toBeInTheDocument()
+  })
+})

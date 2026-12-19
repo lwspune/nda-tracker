@@ -7,7 +7,7 @@ import { planReminders } from '../../lib/fees/reminders'
 import { toPlannerStudents, sentLogFromRows } from '../../lib/fees/feeMessage'
 import {
   buildFeesSummary, feeDataFreshness, formatInr, formatInrShort,
-  addedByOptions, matchesAddedBy, defaultAddedBy, ADDED_BY_ALL, ADDED_BY_NONE,
+  addedByOptions, matchesAddedBy, defaultAddedBy, ADDED_BY_ALL, ADDED_BY_NONE, splitLeft,
 } from '../../lib/fees/feesView'
 import { loadFeesData, loadTemplateStatus, istToday } from '../../lib/fees/feesData'
 import { TRACKER_BRANCH_FOR_EIS } from '../../lib/eisStudentCheck'
@@ -66,6 +66,7 @@ function FeesBody({ staff }) {
   const [branch, setBranch] = useState('all')
   // null until the data arrives: staff then open on their own name.
   const [addedByChoice, setAddedByChoice] = useState(null)
+  const [showLeft, setShowLeft] = useState(false)
 
   const reload = useCallback(async () => {
     try {
@@ -102,7 +103,11 @@ function FeesBody({ staff }) {
       const s = byId.get(id)
       return inBranch(s?.branch) && matchesAddedBy(who, s?.added_by)
     }
-    const students = allStudents.filter(s => inView(s.lwsId))
+    const inFilter = allStudents.filter(s => inView(s.lwsId))
+    // Students who have left are off the tiles and lists unless asked for; they are
+    // never sent a reminder either way (planReminders skips them).
+    const { current, left } = splitLeft(inFilter)
+    const students = showLeft ? inFilter : current
     const plan = planReminders({ students, today, sent: sentLogFromRows(data.reminders) })
     const summary = buildFeesSummary({ students, today })
     const reminders = data.reminders.filter(r => inView(r.lws_id))
@@ -110,10 +115,10 @@ function FeesBody({ staff }) {
     const unmatched = who !== ADDED_BY_ALL ? [] : (data.lastImport?.unmatched ?? [])
       .filter(u => inBranch(TRACKER_BRANCH_FOR_EIS[u.eis_branch]))
     return {
-      plan, summary, byId, branches, addedBy, who, reminders, unmatched,
+      plan, summary, byId, branches, addedBy, who, reminders, unmatched, leftCount: left.length,
       freshness: feeDataFreshness(data.lastImport?.report_date, today),
     }
-  }, [state, today, branch, addedByChoice, staff])
+  }, [state, today, branch, addedByChoice, staff, showLeft])
 
   if (state.status === 'signedOut') return <SignInElsewhere />
   if (state.status === 'loading') {
@@ -134,7 +139,7 @@ function FeesBody({ staff }) {
   }
 
   const { data } = state
-  const { plan, summary, byId, branches, addedBy, who, reminders, unmatched, freshness } = view
+  const { plan, summary, byId, branches, addedBy, who, reminders, unmatched, leftCount, freshness } = view
   const imp = data.lastImport
   const callListShown = plan.callList.length
 
@@ -171,6 +176,14 @@ function FeesBody({ staff }) {
           {addedBy.names.map(n => <option key={n} value={n}>{n}</option>)}
           {addedBy.hasBlank && <option value={ADDED_BY_NONE}>Not recorded</option>}
         </select>
+        <label className="flex items-center gap-2 text-[13px] min-h-[44px] sm:ml-3">
+          <input type="checkbox" checked={showLeft} onChange={e => setShowLeft(e.target.checked)}
+            aria-describedby="fees-left-hint" className="w-4 h-4" />
+          Show students who have left ({leftCount})
+        </label>
+        <span id="fees-left-hint" className="text-[12px] text-ink-3 basis-full">
+          Blocked or quit in the tracker (cancelled admission, batch over). They never get reminders.
+        </span>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
