@@ -106,7 +106,7 @@ const normEmail = v => text(v).toLowerCase()
  *
  * @returns {{teacherId, via}} or {{teacherId: null, reason, candidates}}
  */
-export function matchEisEmployee(emp, { teachers = [], links = [] } = {}) {
+export function matchEisEmployee(emp, { teachers = [], links = [], byName = true } = {}) {
   const ids = new Set(teachers.map(t => t.id))
 
   const link = links.find(l => l.branch === emp.branch && l.empCode === emp.empCode)
@@ -128,7 +128,7 @@ export function matchEisEmployee(emp, { teachers = [], links = [] } = {}) {
     if (hit) return hit
   }
 
-  const name = normalizePersonName(emp.name)
+  const name = byName ? normalizePersonName(emp.name) : ''
   if (name) {
     const hit = step('name', teachers.filter(t => normalizePersonName(t.name) === name))
     if (hit) return hit

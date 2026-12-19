@@ -181,4 +181,15 @@ describe('matchEisEmployee', () => {
     expect(matchEisEmployee({ empCode: 'EMP8', name: 'Nobody', email: '' }, { teachers }))
       .toMatchObject({ teacherId: null, reason: 'none' })
   })
+
+  it('can be told not to match by name, keeping the link and email steps', () => {
+    const opts = { teachers, byName: false }
+    expect(matchEisEmployee({ empCode: 'EMP33', name: 'Ms. Pranjali Kate', email: '' }, opts))
+      .toEqual({ teacherId: null, reason: 'none', candidates: [] })
+    expect(matchEisEmployee({ empCode: 'EMP1', name: 'Someone Else', email: 'vishal@example.com' }, opts))
+      .toEqual({ teacherId: 't1', via: 'email' })
+    const links = [{ branch: 'LWS Pune', empCode: 'EMP34', teacherId: 't2' }]
+    expect(matchEisEmployee({ branch: 'LWS Pune', empCode: 'EMP34', name: 'Nobody' }, { ...opts, links }))
+      .toEqual({ teacherId: 't2', via: 'link' })
+  })
 })

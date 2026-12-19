@@ -16,6 +16,10 @@ const emp = over => ({
   ...over,
 })
 
+// A staff member: a role other than Faculty, and nothing that ties them to a
+// teacher record (no email, a name no teacher has).
+const staffEmp = over => emp({ name: 'Ms. Asha Rao', email: '', ...over })
+
 describe('planPull', () => {
   it('saves a matched Faculty member with their days', () => {
     const plan = planPull({ employees: [emp()] }, { teachers })
@@ -49,21 +53,21 @@ describe('planPull', () => {
   })
 
   it('plans a staff member with no swipes, so the range reads "no punch"', () => {
-    const plan = planPull({ employees: [emp({ role: 'Manager', empCode: 'EMP41', rows: [] })] }, { teachers })
+    const plan = planPull({ employees: [staffEmp({ role: 'Manager', empCode: 'EMP41', rows: [] })] }, { teachers })
     expect(plan.staff).toMatchObject([{ empCode: 'EMP41', days: [], inOnly: 0 }])
   })
 
   it('reports an unreadable staff row, or a day outside the range, and saves nothing for them', () => {
-    const bad = planPull({ employees: [emp({ role: 'Admin', rows: [row('31/11/2026', '10:00 AM')] })] }, { teachers })
+    const bad = planPull({ employees: [staffEmp({ role: 'Admin', rows: [row('31/11/2026', '10:00 AM')] })] }, { teachers })
     expect(bad.staff).toEqual([])
     expect(bad.problems[0]).toMatchObject({ empCode: 'EMP34', problem: expect.stringMatching(/31\/11\/2026/) })
-    const outside = planPull({ employees: [emp({ role: 'Admin', rows: [row('01/12/2026', '10:00 AM')] })] }, { teachers })
+    const outside = planPull({ employees: [staffEmp({ role: 'Admin', rows: [row('01/12/2026', '10:00 AM')] })] }, { teachers })
     expect(outside.staff).toEqual([])
     expect(outside.problems[0].problem).toMatch(/outside/)
   })
 
   it('refuses a staff member with no employee code or no name', () => {
-    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: '' }), emp({ role: 'Admin', empCode: 'EMP42', name: ' ' })] }, { teachers })
+    const plan = planPull({ employees: [staffEmp({ role: 'Admin', empCode: '' }), staffEmp({ role: 'Admin', empCode: 'EMP42', name: ' ' })] }, { teachers })
     expect(plan.staff).toEqual([])
     expect(plan.problems).toHaveLength(2)
     expect(plan.problems[0].problem).toMatch(/employee code/i)
@@ -71,15 +75,68 @@ describe('planPull', () => {
   })
 
   it('refuses the same staff code twice in one branch (the second would replace the first)', () => {
-    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: 'EMP43' }), emp({ role: 'Operator', empCode: 'EMP43', name: 'Someone Else' })] }, { teachers })
+    const plan = planPull({ employees: [staffEmp({ role: 'Admin', empCode: 'EMP43' }), staffEmp({ role: 'Operator', empCode: 'EMP43', name: 'Someone Else' })] }, { teachers })
     expect(plan.staff).toEqual([])
     expect(plan.problems).toHaveLength(2)
     expect(plan.problems[0].problem).toMatch(/EMP43.*twice/)
   })
 
   it('keeps the same code apart on the two branches (codes are per institute)', () => {
-    const plan = planPull({ employees: [emp({ role: 'Admin', empCode: 'EMP44' }), emp({ role: 'Admin', empCode: 'EMP44', branch: 'APJ' })] }, { teachers })
+    const plan = planPull({ employees: [staffEmp({ role: 'Admin', empCode: 'EMP44' }), staffEmp({ role: 'Admin', empCode: 'EMP44', branch: 'APJ' })] }, { teachers })
     expect(plan.staff.map(s => s.branch)).toEqual(['LWS Pune', 'APJ'])
+  })
+
+  // Owner, 2026-12-19: Vilas Shinde is "Admin" in EIS and "Vilas Sir" in
+  // Settings → Teachers. A role other than Faculty does not make someone staff
+  // when they ARE a teacher; it only stops a guess by name.
+  it('saves a non-Faculty member to their teacher record when a saved link names it', () => {
+    const plan = planPull(
+      { employees: [staffEmp({ role: 'Admin', empCode: 'EMP1', name: 'Mr. Vilas Shinde' })] },
+      { teachers, links: [{ branch: 'LWS Pune', empCode: 'EMP1', teacherId: 't2' }] },
+    )
+    expect(plan.staff).toEqual([])
+    expect(plan.problems).toEqual([])
+    expect(plan.save).toMatchObject([{ teacherId: 't2', via: 'link', empCode: 'EMP1', eisName: 'Mr. Vilas Shinde', newLink: false }])
+  })
+
+  it('saves a non-Faculty member to their teacher record when their EIS email is the teacher\'s', () => {
+    const plan = planPull({ employees: [emp({ role: 'Manager', name: 'Mr. Someone', email: 'Pranjali@x.com' })] }, { teachers })
+    expect(plan.staff).toEqual([])
+    expect(plan.save).toMatchObject([{ teacherId: 't2', via: 'email', newLink: true }])
+  })
+
+  it('uses a manual link for a non-Faculty member and saves it', () => {
+    const plan = planPull(
+      { employees: [staffEmp({ role: 'Operator', empCode: 'EMP12' })] },
+      { teachers, manualLinks: [{ branch: 'LWS Pune', empCode: 'EMP12', teacherId: 't1' }] },
+    )
+    expect(plan.staff).toEqual([])
+    expect(plan.save).toMatchObject([{ teacherId: 't1', via: 'link', newLink: true }])
+  })
+
+  it('never puts a non-Faculty member on a teacher by name alone: they stay staff', () => {
+    const plan = planPull({ employees: [emp({ role: 'Admin', email: '' })] }, { teachers })
+    expect(plan.save).toEqual([])
+    expect(plan.problems).toEqual([])
+    expect(plan.staff).toMatchObject([{ empCode: 'EMP34', name: 'Mr. Vishal Bangar' }])
+  })
+
+  it('reports a non-Faculty member whose saved link points at a deleted teacher', () => {
+    const plan = planPull(
+      { employees: [staffEmp({ role: 'Admin', empCode: 'EMP1' })] },
+      { teachers, links: [{ branch: 'LWS Pune', empCode: 'EMP1', teacherId: 'gone' }] },
+    )
+    expect(plan.save).toEqual([])
+    expect(plan.staff).toEqual([])
+    expect(plan.problems[0]).toMatchObject({ empCode: 'EMP1', problem: expect.stringMatching(/no longer exists/) })
+  })
+
+  it('reports a non-Faculty member whose email two teachers share', () => {
+    const twins = [...teachers, { id: 't3', name: 'Other', email: 'PRANJALI@x.com' }]
+    const plan = planPull({ employees: [staffEmp({ role: 'Admin', email: 'pranjali@x.com' })] }, { teachers: twins })
+    expect(plan.save).toEqual([])
+    expect(plan.staff).toEqual([])
+    expect(plan.problems[0].problem).toMatch(/more than one teacher/)
   })
 
   it('reports a Faculty member who matches no teacher, and saves nothing for them', () => {

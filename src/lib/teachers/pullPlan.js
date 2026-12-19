@@ -3,8 +3,12 @@
 // into a JSON file; scripts/staff-attendance/save.js loads the teachers and
 // saved links, calls this, prints the plan, and writes only with --apply.
 //
-// Faculty go to their teacher record (`save`); everyone else is staff
-// (`staff`, owner 2026-12-19), known only by branch + EIS employee code.
+// Anyone who IS a teacher goes to their teacher record (`save`), whatever
+// their EIS role: Vilas Shinde is "Admin" in EIS and a teacher here, and filing
+// him as staff showed him twice (owner, 2026-12-19). Faculty match by saved
+// link, email or name; any other role by saved link or email only, so a
+// "Sumit Kumar" is never guessed onto "Sumit Sir". Everyone else is staff
+// (`staff`), known only by branch + EIS employee code.
 //
 // An employee with any problem — no teacher, two teachers, an unreadable row,
 // a day outside the range the page was set to — is saved NOT AT ALL, and named
@@ -65,7 +69,10 @@ export function planPull(pull, { teachers = [], links = [], manualLinks = [] } =
     const read = readDays(emp)
     if (read.problem) { fail(read.problem); continue }
 
-    if (String(emp.role ?? '').trim().toLowerCase() !== FACULTY) {
+    const faculty = String(emp.role ?? '').trim().toLowerCase() === FACULTY
+    const match = matchEisEmployee(emp, { teachers, links: allLinks, byName: faculty })
+
+    if (!faculty && match.reason === 'none') {
       const empCode = String(emp.empCode ?? '').trim()
       const name = String(emp.name ?? '').trim()
       if (!empCode) { fail('No EIS employee code: staff are known by it.'); continue }
@@ -77,7 +84,6 @@ export function planPull(pull, { teachers = [], links = [], manualLinks = [] } =
       continue
     }
 
-    const match = matchEisEmployee(emp, { teachers, links: allLinks })
     if (!match.teacherId) {
       const names = (match.candidates ?? []).map(id => byId.get(id)?.name ?? id).join(', ')
       fail({
