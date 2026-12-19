@@ -259,7 +259,7 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | Daily Quiz page — author / publish / delete / Copy-link | ✓ | ✓ | — |
 | Daily Quiz Results dashboard | ✓ | ✓ | — |
 | Take a quiz (portal section or `?quiz=` link) | — | — | ✓ |
-| Homework page — set / edit / delete homework (paper and/or description, deadline, marks) | ✓ (any subject + batch; sees all) | ✓ own timetabled (subject, batch) pairs only; sees only homework they set | — |
+| Attendance → Homework → Assigned & graded — set / edit / delete homework (paper and/or description, deadline, marks) | ✓ (any subject + batch; sees all) | ✓ own timetabled (subject, batch) pairs only; sees only homework they set | — |
 | Homework Submissions — roster, pages, per-question grades | ✓ | ✓ (own homework) | — |
 | 📤 Homework portal section — open the paper, hand in photos/PDF, see marks | — | — | ✓ |
 | WhatsApp Results button | ✓ | — | — |
@@ -273,7 +273,7 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | `/hostel-mess-attendance` — warden/mess capture | ✓ (only if flagged) | ✓ only when `hostelAccess` is set on their teacher record | — |
 | "Hostel & Mess" sidebar item | — | ✓ only when `hostelAccess` is set | — |
 | "My Lectures" sidebar item | — | ✓ | — |
-| Homework / Notes tab (Attendance page) | ✓ | — | — |
+| Attendance → Homework → Not done (defaulter log + parent send) | ✓ | capture only, with `attendanceLogsAccess` | — |
 | Hostel & Mess tab — marking + reconciliation + chain (Attendance page, APJ boarders) | ✓ | — | — |
 | Send Late / Lecture-Miss / Homework notifications | ✓ | — | — |
 | Recent incidents strip (StudentView) | ✓ | ✓ | ✓ (portal) |
@@ -432,7 +432,7 @@ The high-level code map is §6. This is the exhaustive file→purpose inventory 
 | `src/pages/Teachers/` | `index.jsx` (superadmin list ↔ one teacher; teacher mode = own record via `findTeacherByEmail`), `TeacherList` (teachers, then "Other staff", one card per person), `TeacherView`, `StaffView` (one staff member, every branch they are on: in/out month only), `AttendanceSection` (month table + leave list; takes `teacher` or `staff` = a `groupStaff` entry), `ApplyLeaveModal`, `LecturesSection` (a day's periods, filed or not) |
 | `scripts/staff-attendance/save.js` | `npm run staff:save -- <pull.json> [--apply] [--link=…]` — dry run by default; `--apply` calls `teacher_attendance_replace` per teacher+branch and `staff_attendance_replace` per staff member with the service role, and stores new EIS links. Procedure: `.claude/skills/staff-attendance/SKILL.md` |
 | `src/pages/TeacherFeedback/ImportFeedbackModal.jsx` | Upload Form export → `parseFeedbackExcel` → block→teacher mapping (datalist from `timetableTeachers`) + cycle/branch → preview → `importTeacherFeedback`. |
-| `src/pages/Attendance/HomeworkLogTab.jsx` | Admin-only Homework / Notes tab: date+batch pickers, add-item form (subject datalist + free-text chapter + HW/Notes checkboxes), per-item cards (`Mark pending` → `MarkDefaultersModal`), `Open items` resolve list. Send button: first-send / `Notify N pending` / `✓ All N notified · Resend all` from `homeworkSendHistory[…].notifiedItemKeys` (pending = students with ≥1 un-notified open item). Sends only unresolved items. |
+| `src/pages/Attendance/HomeworkLogTab.jsx` | Attendance → Homework → **Not done** view (admin; capture-only for a teacher with `attendanceLogsAccess`): date+batch pickers, add-item form (subject datalist + free-text chapter + HW/Notes checkboxes), per-item cards (`Mark pending` → `MarkDefaultersModal`), `Open items` resolve list. Send button: first-send / `Notify N pending` / `✓ All N notified · Resend all` from `homeworkSendHistory[…].notifiedItemKeys` (pending = students with ≥1 un-notified open item). Sends only unresolved items. |
 | `src/pages/Attendance/MarkDefaultersModal.jsx` | Searchable multi-select for one homework item (modeled on `MarkAbsenteesModal`). Draft checked-set spans all students; search filters visible only. |
 | `src/pages/Attendance/HomeworkPreviewModal.jsx` | Pre-send modal (clone of `LectureMissPreviewModal`): editable mobile + parent_mobiles, redirect-to test field, **`notifiedItemKeys`** pending-only scope toggle (item-level — a partially-notified student's row shows/sends only un-notified items; row identity kept stable so edits still work), `bulkUpdateStudentContacts` before send. |
 | `src/lib/timetable.js` | Pure `getTodaysLectures(timetable, date, mappings)` (ordered class periods for the weekday; skips `__span`/breaks/missing mappings; `[]` for Sunday/missing) + `getSubjectHoursByBatch(timetables, mappings, {branch})` (subject×batch weekly-hours pivot for the Subject Hours view). |

@@ -6,6 +6,12 @@ A running list of actionable improvements surfaced during `/update-docs` runs an
 
 ---
 
+## 2026-12-20
+
+### Fill Homework → Not done from the homework that wasn't handed in
+
+Homework moved into Attendance (one tab: *Assigned & graded* + *Not done*). The two views still keep separate lists: the Submissions screen already knows who has **not submitted** a homework, yet *Not done* is typed by hand, and nothing tells a parent about a missed hand-in. Use: `homework_pending` was last written 2026-09-02 (83 rows on 9 days); homework hand-ins began 2026-10-12. Proposal: once a homework's deadline passes, list its non-submitters in *Not done*, ready for the existing homework parent message; keep hand entry for notebooks and paper homework. Decide first: a held or replaced hand-in counts as handed in, and only students in the batch when the homework was set count. Proposed to the owner on 2026-12-20, not yet decided or planned.
+
 ## 2026-12-08
 
 ### Approved teacher leave doesn't take that teacher's periods off the filing board
