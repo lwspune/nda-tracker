@@ -107,10 +107,12 @@ export const createTeacherAttendanceSlice = (_set, _get) => ({
     return { ok: true, staff: (data ?? []).map(r => ({ branch: r.branch, empCode: r.emp_code, name: r.name, role: r.role ?? '' })) }
   },
 
-  async loadStaffMonth({ branch, empCode, from, to }) {
-    if (!branch || !empCode) return { ok: false, error: 'No staff member.' }
+  // One person, read under every branch's code they hold (staffGroups.js).
+  async loadStaffMonth({ members, from, to }) {
+    const list = members ?? []
+    if (!list.length || list.some(m => !m?.branch || !m?.empCode)) return { ok: false, error: 'No staff member.' }
     if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
-    const [att, pulls] = await Promise.all([
+    const reads = await Promise.all(list.flatMap(({ branch, empCode }) => [
       supabase.from('staff_attendance')
         .select('date, branch, in_time, out_time, punches')
         .eq('branch', branch).eq('emp_code', empCode).gte('date', from).lte('date', to)
@@ -119,13 +121,20 @@ export const createTeacherAttendanceSlice = (_set, _get) => ({
         .select('branch, from_date, to_date, pulled_at')
         .eq('branch', branch).eq('emp_code', empCode).lte('from_date', to).gte('to_date', from)
         .order('pulled_at', { ascending: false }),
-    ])
-    const failed = [att, pulls].find(r => r.error)
+    ]))
+    const failed = reads.find(r => r.error)
     if (failed) {
       console.error('[teacherAttendance] loadStaffMonth failed:', failed.error)
       return { ok: false, error: `Could not load attendance: ${failed.error.message}` }
     }
-    return { ok: true, attendance: (att.data ?? []).map(toDay), pulls: (pulls.data ?? []).map(toPull), leaves: [] }
+    const att = reads.filter((_, i) => i % 2 === 0).flatMap(r => r.data ?? [])
+    const pulls = reads.filter((_, i) => i % 2 === 1).flatMap(r => r.data ?? [])
+    return {
+      ok: true,
+      attendance: att.map(toDay).sort((a, b) => b.date.localeCompare(a.date)),
+      pulls: pulls.map(toPull).sort((a, b) => String(b.pulledAt).localeCompare(String(a.pulledAt))),
+      leaves: [],
+    }
   },
 
   // Superadmin's queue. RLS returns nothing to anyone else.

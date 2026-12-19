@@ -272,6 +272,8 @@ describe('other staff', () => {
   const STAFF = [
     { branch: 'APJ', empCode: 'EMP9', name: 'Ravi Kumar', role: 'Operator' },
     { branch: 'LWS Pune', empCode: 'EMP40', name: 'Asha Rao', role: 'Marketing' },
+    { branch: 'APJ', empCode: 'EMP17', name: 'Ms. Monika Negi', role: 'Marketing' },
+    { branch: 'LWS Pune', empCode: 'EMP36', name: 'Ms. Monika Negi', role: 'Marketing' },
   ]
   const STAFF_MONTH = {
     ok: true,
@@ -294,12 +296,33 @@ describe('other staff', () => {
     expect(screen.getByRole('button', { name: /Vishal Bangar/ })).toBeInTheDocument()
   })
 
+  // Owner, 2026-12-19: someone on EIS at both branches is one person.
+  it('lists someone on both branches once, naming both branches', async () => {
+    renderAs('admin')
+    const section = await screen.findByRole('region', { name: /other staff/i })
+    const monika = within(section).getAllByRole('button', { name: /Monika Negi/ })
+    expect(monika).toHaveLength(1)
+    expect(monika[0]).toHaveTextContent(/Marketing · APJ, LWS Pune/)
+    expect(await screen.findByText(/3 other staff/)).toBeInTheDocument()
+  })
+
+  it("opens one month for someone on both branches, read under each branch's code", async () => {
+    renderAs('admin')
+    fireEvent.click(await screen.findByRole('button', { name: /Monika Negi/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ms. Monika Negi' })).toBeInTheDocument()
+    expect(screen.getByText(/Marketing · APJ EMP17 · LWS Pune EMP36/)).toBeInTheDocument()
+    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({
+      members: [{ branch: 'APJ', empCode: 'EMP17' }, { branch: 'LWS Pune', empCode: 'EMP36' }],
+      from: '2026-11-01', to: '2026-11-30',
+    })
+  })
+
   it("opens a staff member's daily attendance, with no leave or lectures, and goes back", async () => {
     renderAs('admin')
     fireEvent.click(await screen.findByRole('button', { name: /Asha Rao/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Asha Rao' })).toBeInTheDocument()
-    expect(screen.getByText(/Marketing · LWS Pune · EMP40/)).toBeInTheDocument()
-    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({ branch: 'LWS Pune', empCode: 'EMP40', from: '2026-11-01', to: '2026-11-30' })
+    expect(screen.getByText(/Marketing · LWS Pune EMP40/)).toBeInTheDocument()
+    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], from: '2026-11-01', to: '2026-11-30' })
     const day = within(await screen.findByTestId('day-2026-11-30'))
     expect(day.getByText('9:58 AM')).toBeInTheDocument()
     expect(day.getByText('6:02 PM')).toBeInTheDocument()
