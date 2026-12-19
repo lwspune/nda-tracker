@@ -11,11 +11,16 @@ pull is you, in the owner's Chrome (Claude in Chrome), one employee at a time.
 Everything you read goes into one JSON file; `npm run staff:save` decides what
 to save (`src/lib/teachers/pullPlan.js`, tested) and writes it.
 
-**Every employee is pulled, whatever their role** (owner, 2026-12-19). Faculty
-are saved to their teacher record (Teachers page, with leave and lectures);
-everyone else — Manager, Marketing, Admin, Operator, Accountant, Employee — is
-saved as **staff**, known by branch + EIS employee code, shown under "Other
-staff" on the Teachers page (superadmin only: in/out per day, nothing else).
+**Every employee is pulled, whatever their role** (owner, 2026-12-19). Anyone
+who **is a teacher** is saved to their teacher record (Teachers page, with leave
+and lectures), whatever EIS calls their role: Vilas Shinde is "Admin" in EIS and
+"Vilas Sir" in Settings → Teachers, and filing him as staff showed him twice.
+Faculty match a teacher by saved link, email or name; every other role by saved
+link or email only (never by name alone). Everyone left — Manager, Marketing,
+Admin, Operator, Accountant, Employee — is saved as **staff**, known by branch +
+EIS employee code, shown under "Other staff" on the Teachers page (superadmin
+only: in/out per day, nothing else; one card per person even when EIS lists
+them at both branches).
 
 Rules:
 - **Read only in EIS.** Open pages, set the two date boxes, press the search
@@ -182,8 +187,10 @@ If `hdrOk` is false, EIS changed the page: stop and look.
 
 `rows` is the compact string split on `;` then `|`; an empty string is `[]`.
 The parser reads columns by header name, so these three are enough. `role` is
-the Employee List's Role cell verbatim: `Faculty` (any case) goes to a teacher
-record, anything else is staff. `email` may be `""` for staff.
+the Employee List's Role cell verbatim: `Faculty` (any case) is matched to a
+teacher record by link, email or name; anything else goes to a teacher record
+only through a saved link or the email, and is staff otherwise. `email` may be
+`""` for staff.
 
 `branch` is what the tracker calls the branch: **"LWS Pune"** for LWS and
 **"APJ"** for APJSCH (check `select distinct branch from students` if unsure).
@@ -202,6 +209,12 @@ all. Problems are never guessed away:
   `--link="<branch>:<emp code>=<teacher id>"` (the dry run lists the ids). The
   link is saved, so next time it matches by itself. A Faculty member with no
   teacher record is not turned into staff: the owner decides.
+- **A teacher showing under Staff** (their EIS role is not Faculty and their
+  Login Id is not the teacher record's email): ask the owner, then re-run with
+  `--link=` as above. The link moves them to their teacher record for good. If
+  they were already saved as staff, remove their `staff_members` rows and
+  `staff_attendance_pulls` rows (and any `staff_attendance` days, after moving
+  them) by hand, with the owner's OK.
 - **Unreadable row / outside the range / no employee code / in the pull
   twice:** re-open that page and re-extract.
 
