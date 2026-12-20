@@ -12,6 +12,16 @@ not here; the 2026-09-12 review promoted **six** such remainders back out before
 
 Grouped by the date the entry was *filed*, newest first.
 
+## 2026-12-20
+
+### ~~Apply EIS branch/batch moves in the daily update~~ — **DONE 2026-12-20**: `eis:check` moves through the one-to-one `TRACKER_BATCH_FOR_EIS` list via `move_student_batch`, else lists *needs a batch*; capped at 5
+
+Two students moved APJ → LWS Pune (EIS LWS batch "11th & 12th Integrated - 2 Year (26-28) A"); one had his branch changed by hand but kept his APJ batch, and `eis:check` reported neither (it compares the branch only, report-only, and never batches). EIS batches are coarser than ours: APJ "11th + 12th NDA 2026-2028" is our 11th A **and** B (38/46 on 19 Dec), and EIS's LWS (25-27) A/B do not match our A/B (EIS B = 15 of our A + 15 of our B), so a section can never be read off EIS. Owner asked on 2026-12-20 for the move to be part of the regular update; plan proposed (move only through an explicit one-to-one EIS→tracker batch list, otherwise report "needs a batch"; cap per run), awaiting OK.
+
+### ~~"Missed papers" counts the new batch's papers from before a student joined it~~ — **DONE 2026-12-20**: `wasThereFor` bounds missed papers by registration date and the latest `student_batch_moves` join; the two moved students backfilled as joined 2026-12-05 (one went 38 → 0)
+
+`findAbsentExams` (practice set / GAT error set, and `api/student-login.js`'s candidate list) counts every MCQ paper tagged to the student's **current** batch that they have no result in, with no date bound. After a move, the new batch's whole back-catalogue reads as missed (one moved student: 8 → 38 papers). The same gap without a move: 433 of 3,365 missed entries across 65 active students (2026-12-20) are papers set **before the student registered**. `student_batches` has no join date and several writers delete-and-reinsert it, so one cannot be read there. Owner asked on 2026-12-20 for a fix to be planned with the move step.
+
 ## 2026-10-16
 
 ### ~~Backfill ledger: give already-graded homework a cause per question~~ — **DONE 2026-10-21**: all 34 re-marked from fresh templates; every graded row now has marked pages and a report (0 of 46 without)

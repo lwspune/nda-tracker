@@ -12,7 +12,7 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | Domain | Tables | Rows |
 |---|---|---|
 | Admin workspace | `faculty_state` (kept for compatibility) | 1 |
-| Students | `students`, `student_batches`, `students_meta` | 281 + 493 + 1 |
+| Students | `students`, `student_batches`, `student_batch_moves`, `students_meta` | 281 + 493 + 2 + 1 (moves new 2026-12-20) |
 | Activity logs | `student_attendance`, `student_logins`, `attendance_holidays` | 2402 + 193 + 0 (holidays new 2026-10-07) |
 | Exams (Phase 5) | `exams`, `exam_results` | 45 + 1636 |
 | Insights (Phase 6) | `class_reports`, `student_plans` | 0 + 1 |
@@ -96,6 +96,24 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | `lws_id` | text | FK → `students(lws_id)` |
 | `batch_name` | text | |
 | **PK** | `(lws_id, batch_name)` | Renames require DELETE + INSERT (cannot UPDATE PK) |
+
+No join date here on purpose: the import's bulk save, batch rename, merge and the Students page editor delete and re-insert a student's rows. Join dates live in `student_batch_moves`.
+
+### `student_batch_moves` — when a student joined a batch they moved into (2026-12-20)
+
+Bounds the student's missed papers (practice set, GAT error set, student portal): a paper counts as missed only on or after the latest `joined_on` for that batch. No row = in the batch since registration, which `registration_date` bounds. Migration `20261220100000`; behaviour check `supabase/tests/student_batch_moves.sql`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint identity PK | |
+| `lws_id` | text | FK → `students(lws_id)` ON DELETE CASCADE |
+| `batch_name` | text | the batch joined; renamed with the batch (`cascadeBatchRenameToSupabase`) |
+| `joined_on` | date | default today in IST |
+| `left_batches` | text[] | batches dropped in the same move |
+| `from_branch` / `to_branch` | text | |
+| `source` | text | CHECK `eis` (daily check) · `editor` (Students page) · `bulk` (Bulk assign) · `backfill` |
+
+**RLS:** authenticated read; insert/update for any authenticated user **except** `app_metadata.role = 'teacher'`. **Writers:** `move_student_batch(p_lws_id, p_from_branch, p_to_branch, p_leave, p_join, p_joined_on) → boolean` (service role only; the daily `eis:check`) sets the branch, swaps the batches and logs the join in one transaction, returning false and changing nothing when the student's branch or batches are no longer what the check read, and refusing a batch that is not on the target branch; the Students page editor and Bulk assign insert a row when they add a batch to a student who already held one (a first batch is not a move).
 
 ### `students_meta` — single-row config
 
