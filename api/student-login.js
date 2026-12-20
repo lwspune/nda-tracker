@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { readEnvLocal } from './_env.js'
 import { normMobile } from './_mobile.js'
 import { filterWorkingDays, normalizeHolidayRow } from '../src/lib/holidays.js'
+import { latestJoins, wasThereFor } from '../src/lib/students/batchMoves.js'
 
 // Account statuses that revoke portal access. The gate fails CLOSED on these
 // explicit values but fails OPEN on blank/unknown — many legacy rows have no
@@ -45,7 +46,7 @@ export default async function handler(req, res) {
 
   const { data: students, error: studentsErr } = await supabase
     .from('students')
-    .select('canonical_name, lws_id, mobile, name_variants, parent_mobiles, branch, registration_date, account_status, coming_status, dob, gender, student_batches(batch_name)')
+    .select('canonical_name, lws_id, mobile, name_variants, parent_mobiles, branch, registration_date, account_status, coming_status, dob, gender, student_batches(batch_name), student_batch_moves(batch_name, joined_on)')
 
   if (studentsErr || !students) {
     res.status(500).json({ error: 'Could not load student data' })
@@ -187,6 +188,11 @@ export default async function handler(req, res) {
   // for one real student the latter returned 12 exams where only 3 were their
   // cohort's, because a single batch-mate had sat another cohort's paper.
   const myBatches = (student.student_batches || []).map(b => b.batch_name).filter(Boolean)
+  // Only papers the student was there to sit (2026-12-20): on or after they registered,
+  // and on or after they moved into the batch when a move was logged. Same rule as the
+  // practice set's findAbsentExams, which re-applies it in the browser.
+  const batchJoinedOn = latestJoins(student.student_batch_moves)
+  const wasThere = { batches: myBatches, regDate: student.registration_date || '', batchJoinedOn }
   let absentExams = []
   if (myBatches.length > 0) {
     const { data: batchExamRows } = await supabase
@@ -199,6 +205,7 @@ export default async function handler(req, res) {
       // ilike is a substring match, so re-check the tag exactly — it is a
       // comma-joined list and `_A` would otherwise also match `_A2`.
       .filter(e => String(e.batch || '').split(',').map(s => s.trim()).some(b => myBatches.includes(b)))
+      .filter(e => wasThereFor(e, wasThere))
       .filter(e => !sat.has(e.id) && Array.isArray(e.questions) && e.questions.length > 0)
       .map(e => ({
         ...e,
@@ -311,6 +318,7 @@ export default async function handler(req, res) {
     accountStatus: student.account_status || '',
     comingStatus:  student.coming_status  || '',
     regDate:       student.registration_date || '',
+    batchJoinedOn,
     nameVariants:  student.name_variants  || [],
   }
 

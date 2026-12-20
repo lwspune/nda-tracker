@@ -223,3 +223,20 @@ describe('cascadeBatchRenameToSupabase — exams.batch', () => {
     expect(client.from).not.toHaveBeenCalled()
   })
 })
+
+// The move log keys a join date by batch name; a rename that left it behind would
+// drop the date, and the student's missed papers would fall back to registration.
+describe('cascadeBatchRenameToSupabase — student_batch_moves', () => {
+  it('renames the batch in the move log', async () => {
+    const moves = makeBuilder({ data: null })
+    const client = makeClient({
+      student_batches: [makeBuilder({ data: [] })],
+      student_batch_moves: [moves],
+      exams: [makeBuilder({ data: [] })],
+    })
+    await cascadeBatchRenameToSupabase(client, 'Old', 'New')
+    expect(client.from).toHaveBeenCalledWith('student_batch_moves')
+    expect(moves.update).toHaveBeenCalledWith({ batch_name: 'New' })
+    expect(moves.eq).toHaveBeenCalledWith('batch_name', 'Old')
+  })
+})

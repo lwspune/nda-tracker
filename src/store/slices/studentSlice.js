@@ -3,6 +3,7 @@ import { mergeStudentRecords, keepAddedBy, nextLwsId } from '../../lib/mergeStud
 import { loadExistingStudents } from '../../lib/students/loadExistingStudents'
 import { cleanStaleAbsencesForVariant } from './absenceCleanup'
 import { getSession } from './session'
+import { movesToLog } from '../../lib/students/batchMoves'
 
 // ── Supabase helpers (online admin mode only) ──────────────────
 
@@ -10,6 +11,31 @@ async function refreshStudents(get) {
   const arr = await loadExistingStudents()
   if (!arr.length) return
   get().importStudentsDB(arr)
+}
+
+// A batch edit that adds a batch to a student who already held one is a move: log it,
+// so their missed papers count only from the day they joined (student_batch_moves,
+// 2026-12-20). joined_on is set by the database (today, IST). A failed log leaves the
+// batches saved; the student's missed papers then fall back to their registration date.
+async function readBatchState(lwsIds) {
+  const { data, error } = await supabase
+    .from('students').select('lws_id, branch, student_batches(batch_name)').in('lws_id', lwsIds)
+  if (error) {
+    console.error('[students] batch read before edit failed:', error)
+    return null
+  }
+  return new Map((data || []).map(s => [s.lws_id, {
+    branch: s.branch || '',
+    batches: (s.student_batches || []).map(b => b.batch_name),
+  }]))
+}
+
+async function logBatchMoves(lwsId, before, after, source) {
+  if (!before) return
+  const rows = movesToLog(before, after).map(m => ({ ...m, lws_id: lwsId, source }))
+  if (!rows.length) return
+  const { error } = await supabase.from('student_batch_moves').insert(rows)
+  if (error) console.error('[students] batch move log failed:', error)
 }
 
 // ── Dev helper: full read-transform-write to students_db.json ──
@@ -49,6 +75,7 @@ export const createStudentSlice = (set, get) => ({
         accountStatus: s.account_status || '',
         comingStatus:  s.coming_status || '',
         regDate:       s.registration_date || '',
+        batchJoinedOn: s.batch_joined_on || {},   // { batch: date joined }, from student_batch_moves
         nameVariants:  s.name_variants || [],
         addedBy:       s.added_by || '',   // EIS "Added By", copied by npm run eis:check
       }
@@ -212,10 +239,15 @@ export const createStudentSlice = (set, get) => ({
     const session = await getSession()
     if (session) {
       try {
+        const before = await readBatchState(lwsIds)
         const rows = lwsIds.map(id => ({ lws_id: id, batch_name: batchName }))
         await supabase.from('student_batches').upsert(rows, {
           onConflict: 'lws_id,batch_name', ignoreDuplicates: true,
         })
+        for (const [id, was] of before || []) {
+          if (was.batches.includes(batchName)) continue
+          await logBatchMoves(id, was, { ...was, batches: [...was.batches, batchName] }, 'bulk')
+        }
         await refreshStudents(get)
       } catch (_) { /* no-op */ }
     } else {
@@ -317,6 +349,7 @@ export const createStudentSlice = (set, get) => ({
           matchId = data?.lws_id
         }
         if (!matchId) return
+        const before = (await readBatchState([matchId]))?.get(matchId)
         await supabase.from('students')
           .update({ branch, updated_at: new Date().toISOString() })
           .eq('lws_id', matchId)
@@ -325,6 +358,7 @@ export const createStudentSlice = (set, get) => ({
           await supabase.from('student_batches')
             .insert(batches.map(b => ({ lws_id: matchId, batch_name: b })))
         }
+        await logBatchMoves(matchId, before, { branch, batches: batches || [] }, 'editor')
         await refreshStudents(get)
       } catch (_) { /* no-op */ }
     } else {

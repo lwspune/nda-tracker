@@ -18,6 +18,8 @@
 //    invariant in CLAUDE.md. A student with no result row for an exam
 //    contributes nothing from it; that exam's questions are `absent` instead.
 
+import { wasThereFor } from './students/batchMoves.js'
+
 export const BUCKETS = ['wrong', 'skipped', 'absent', 'right']
 
 const VERDICT = { 1: 'right', '-1': 'wrong', 0: 'skipped' }
@@ -119,14 +121,18 @@ export function buildPracticeSet({
 // to another cohort that one batch-mate happened to sit is NOT an absence for
 // this student, which is why the batch tag is the discriminator rather than
 // "some classmate has a result here".
-export function findAbsentExams({ exams = [], name, names, batches = [] }) {
+//
+// Only papers the student was there to sit count (2026-12-20): dated on or after
+// they registered, and on or after they joined the batch, when a move into it was
+// logged (`batchJoinedOn`). Without that, 433 of 3,365 "missed" papers were set
+// before the student registered, and a moved student inherited the new batch's
+// whole back-catalogue. The rule is `wasThereFor`, shared with the student login.
+export function findAbsentExams({ exams = [], name, names, batches = [], regDate = '', batchJoinedOn = {} }) {
   if (!batches.length) return []
-  const mine = new Set(batches)
   const who = new Set((names && names.length ? names : [name]).filter(Boolean))
   return exams.filter(e => {
     if (!e.batch || !e.questions?.length) return false
-    const tagged = String(e.batch).split(',').map(s => s.trim()).some(b => mine.has(b))
-    if (!tagged) return false
+    if (!wasThereFor(e, { batches, regDate, batchJoinedOn })) return false
     return !(e.students || []).some(s => who.has(s.name))
   })
 }

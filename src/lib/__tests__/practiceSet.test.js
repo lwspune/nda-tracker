@@ -166,6 +166,44 @@ describe('findAbsentExams', () => {
   })
 })
 
+// A paper set before the student was there to sit it is not a missed paper.
+// Measured 2026-12-20: 433 of 3,365 "missed" papers across 65 active students
+// were dated before the student registered, and a student moved APJ → LWS went
+// from 8 to 38, the new batch's whole back-catalogue.
+describe('findAbsentExams — only papers the student was there for', () => {
+  const B = 'LWS_NDA_2Y_(26-28)_A'
+  const dated = (id, date, batch = B) => ({ ...mkExam(id, batch, []), date })
+
+  it('leaves out papers dated before the student registered', () => {
+    const exams = [dated('before', '2026-05-31'), dated('on', '2026-06-01'), dated('after', '2026-06-02')]
+    expect(findAbsentExams({ exams, name: 'Amy', batches: [B], regDate: '2026-06-01' }).map(e => e.id))
+      .toEqual(['on', 'after'])
+  })
+
+  it('leaves out papers dated before the student joined that batch', () => {
+    const exams = [dated('old', '2026-11-20'), dated('since', '2026-12-05')]
+    expect(findAbsentExams({
+      exams, name: 'Amy', batches: [B], regDate: '2026-01-28', batchJoinedOn: { [B]: '2026-12-05' },
+    }).map(e => e.id)).toEqual(['since'])
+  })
+
+  it('keeps a paper the student was there for through another of their batches', () => {
+    // Tagged to both; she joined B late but has been in the other all along.
+    const exams = [dated('both', '2026-11-20', `${B}, LWS_NDA_6M_(Sep26)`)]
+    expect(findAbsentExams({
+      exams, name: 'Amy', batches: [B, 'LWS_NDA_6M_(Sep26)'], batchJoinedOn: { [B]: '2026-12-05' },
+    }).map(e => e.id)).toEqual(['both'])
+  })
+
+  it('applies no bound when the date is unknown, as before', () => {
+    const exams = [dated('undated', ''), dated('old', '2020-01-01')]
+    expect(findAbsentExams({ exams, name: 'Amy', batches: [B], regDate: '', batchJoinedOn: {} }).map(e => e.id))
+      .toEqual(['undated', 'old'])
+    expect(findAbsentExams({ exams: [dated('undated', '')], name: 'Amy', batches: [B], regDate: '2026-06-01' }).map(e => e.id))
+      .toEqual(['undated'])
+  })
+})
+
 describe('name variants', () => {
   // Results are filed under whatever the Evalbee sheet spelled. Tapasya Mohan
   // Shelke's sit under "Tapasya Shelke"; matching only the canonical name

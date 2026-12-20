@@ -239,6 +239,7 @@ export default function StudentView({ name, attendance: attendanceProp = null, l
   // student-scoped list) because a missed exam is by definition absent from it.
   const absentExams = findAbsentExams({
     exams, names: [...allNames], batches: profile?.batches || [],
+    regDate: profile?.regDate || '', batchJoinedOn: profile?.batchJoinedOn || {},
   })
   const wrongAudit    = computeWrongAudit(name, filteredExams, qSubject)
   const skippedAudit  = computeSkippedAudit(name, filteredExams, qSubject)

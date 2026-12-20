@@ -1,4 +1,5 @@
 import { supabase } from '../supabase'
+import { latestJoins } from './batchMoves'
 
 /**
  * Returns the existing students array in the snake_case shape that
@@ -21,12 +22,15 @@ export async function loadExistingStudents() {
       if (session) {
         const { data, error } = await supabase
           .from('students')
-          .select('*, student_batches(batch_name)')
+          .select('*, student_batches(batch_name), student_batch_moves(batch_name, joined_on)')
         if (!error && data) {
           return data.map(s => ({
             ...s,
             batches: (s.student_batches || []).map(b => b.batch_name),
+            // When they joined a batch they moved into: bounds their missed papers.
+            batch_joined_on: latestJoins(s.student_batch_moves),
             student_batches: undefined,
+            student_batch_moves: undefined,
           }))
         }
       }

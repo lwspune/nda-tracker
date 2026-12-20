@@ -126,7 +126,10 @@ export default function ErrorSetsPage() {
     const rows = cohort.map(profile => {
       const names = [profile.name, ...(profile.nameVariants || [])].filter(Boolean)
       const absentExams = includeAbsent
-        ? findAbsentExams({ exams: chosenExams, names, batches: profile.batches || [] })
+        ? findAbsentExams({
+            exams: chosenExams, names, batches: profile.batches || [],
+            regDate: profile.regDate || '', batchJoinedOn: profile.batchJoinedOn || {},
+          })
         : []
       const set = buildGatErrorSet({
         exams: chosenExams,

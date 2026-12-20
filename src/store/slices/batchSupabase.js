@@ -55,6 +55,15 @@ export async function cascadeBatchRenameToSupabase(client, oldName, newName) {
     studentBatchRows = lwsIds.length
   }
 
+  // ── student_batch_moves ──────────────────────────────────────
+  // The join date of a moved student is keyed by batch name; left behind, it would
+  // drop, and their missed papers would fall back to the registration date.
+  const { error: moveErr } = await client
+    .from('student_batch_moves')
+    .update({ batch_name: newTrim })
+    .eq('batch_name', oldTrim)
+  if (moveErr) console.error('[batchSupabase] student_batch_moves rename failed:', moveErr)
+
   // ── exams.batch ──────────────────────────────────────────────
   // LIKE-filter Postgres-side, then strict-token-filter client-side.
   let examRows = 0

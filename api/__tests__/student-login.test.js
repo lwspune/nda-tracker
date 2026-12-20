@@ -350,6 +350,35 @@ describe('POST /api/student-login', () => {
     expect(exams.find(e => e.id === 'other-cohort')).toBeUndefined()
   })
 
+  // A paper set before the student was there is not one they missed (2026-12-20).
+  it('does not ship a batch paper dated before the student registered', async () => {
+    vi.mocked(createClient).mockReturnValue(makeMockClient({
+      students: [{ ...MOCK_STUDENT, registration_date: '2026-08-01' }],
+      batchExamRows: [BATCH_EXAM],   // dated 2026-07-20
+    }))
+    const res = await call({ mobile: '9876543210' })
+    expect(res.json.mock.calls[0][0].exams.find(e => e.id === 'exam-absent')).toBeUndefined()
+  })
+
+  it('does not ship a batch paper dated before the student moved into that batch, and ships the move date', async () => {
+    const moved = { ...BATCH_EXAM, id: 'since-move', date: '2026-12-05' }
+    vi.mocked(createClient).mockReturnValue(makeMockClient({
+      students: [{
+        ...MOCK_STUDENT,
+        student_batch_moves: [
+          { batch_name: 'LWS_NDA_2Y_(25-27)', joined_on: '2026-09-01' },
+          { batch_name: 'LWS_NDA_2Y_(25-27)', joined_on: '2026-12-05' },   // the latest join counts
+        ],
+      }],
+      batchExamRows: [BATCH_EXAM, moved],
+    }))
+    const res = await call({ mobile: '9876543210' })
+    const body = res.json.mock.calls[0][0]
+    expect(body.exams.find(e => e.id === 'exam-absent')).toBeUndefined()
+    expect(body.exams.find(e => e.id === 'since-move')).toBeDefined()
+    expect(body.profile.batchJoinedOn).toEqual({ 'LWS_NDA_2Y_(25-27)': '2026-12-05' })
+  })
+
   it('drops offline batch exams — no questions, nothing to practise', async () => {
     const offline = { ...BATCH_EXAM, id: 'offline', questions: [] }
     vi.mocked(createClient).mockReturnValue(makeMockClient({ batchExamRows: [offline] }))

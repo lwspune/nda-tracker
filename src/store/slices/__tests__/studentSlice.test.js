@@ -77,6 +77,17 @@ describe('importStudentsDB', () => {
     expect(p['Unknown'].addedBy).toBe('')
   })
 
+  it('carries when the student joined a batch they moved into, empty when none was logged', () => {
+    const { slice, getState } = makeStore()
+    slice.importStudentsDB([
+      makeStudent({ lws_id: 'LWS-001', canonical_name: 'Moved', batch_joined_on: { B1: '2026-12-05' } }),
+      makeStudent({ lws_id: 'LWS-002', canonical_name: 'Stayed' }),
+    ])
+    const p = getState().studentProfiles
+    expect(p['Moved'].batchJoinedOn).toEqual({ B1: '2026-12-05' })
+    expect(p['Stayed'].batchJoinedOn).toEqual({})
+  })
+
   it('carries residential into the profile (defaults to boarder when unset)', () => {
     const { slice, getState } = makeStore()
     slice.importStudentsDB([
