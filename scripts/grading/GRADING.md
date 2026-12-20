@@ -188,8 +188,10 @@ Each mark is one entry in `grade.json`'s `marks` list:
 - A note says the same as `missing`, shorter. It describes the answer, never
   the student.
 - Notes print in Segoe UI Symbol, so write maths as maths (Δu ≠ 0, nπ, ⇒,
-  x², m₁). It has **no superscript letters**: "(5/9)ˣ" or "⁴⁻ˣ" prints as boxes,
-  so write the values instead ("5/9 and 4/9"). Never write "du" for an increment
+  x², m₁). It has **no superscript or subscript letters**: "(5/9)ˣ", "⁴⁻ˣ" or
+  "ⁿCᵣ" prints as boxes, so write the values instead ("5/9 and 4/9") or plain
+  text ("nCr p^r q^(n−r)"). Overbars and the rupee sign print as boxes too:
+  write vectors as plain letters ("m a − n b") and "Rs" for rupees. Never write "du" for an increment
   (it reads as a derivative) or "!=". Check every note in the preview.
 - Place the score where the question's answer ends or in the margin beside it.
 
@@ -207,6 +209,8 @@ pages *before* marking, and record one of:
 | `no_reference` | No `reference/` folder (their first graded homework) | Released; this one becomes their reference |
 
 - **Never let the check change the marks.** Grade the work as written either way.
+- **Compare every page, not only the first.** The cross-hand-in comparison
+  looks at page 1 alone, so a page in another hand later on is yours to catch.
 - **Compare letter shapes, not neatness**: how `a`, `g`, `y`, `t`, `f` and the
   digits `4`, `7`, `9` are formed, slant, joins, how `=` and fractions are
   drawn. Rushed and neat writing by the same person still share these.
@@ -238,7 +242,11 @@ out yourself — without a paper there is often no key either.
 ## Marking rules
 
 1. **Mark what is written, not what was meant.** Never fill in a skipped step
-   because the next line implies it.
+   because the next line implies it. One product or quotient of values already
+   written may go straight to its value ("E(X) = np = 3/2" needs no "3 × 1/2"
+   line). A value with nothing on the page deriving it, or written only into the
+   blank of the copied question, is not working. Nor is a line the student
+   crossed out. An overwritten value is read by its final stroke.
 2. **Steps carry the marks.** A 1-mark question or an MCQ is right or wrong.
    Every other question is split the same way, so two sessions give the same
    answer the same mark. A 5-mark question (the default since 2026-10-13):
@@ -259,15 +267,24 @@ out yourself — without a paper there is often no key either.
    that ask only for a value (rule 6).
 4. **Any correct method gets full marks**, even if it differs from the key.
 5. **Carry-forward:** a later step done correctly on an earlier wrong value gets
-   its marks; the wrong step loses its own.
+   its marks; the wrong step loses its own. A question copied with different
+   numbers is a `misread`: the method loses the share for the values read
+   wrongly, working done right on them carries forward, the final answer scores 0.
 6. **MCQ:** a 1-mark MCQ is right or wrong; the option letter or its text is
    enough. An MCQ worth 2+ marks is marked as a calculation (rule 2): the letter
    or value alone earns the final-answer share only (rule 3). Two options marked,
-   or a letter contradicting the text written: 0.
+   or a letter contradicting the text written: 0. **Enlarge the letter before
+   scoring that 0**: at page scale a curly d reads as an a. A letter overwritten
+   so the first one cannot be read is marked by the value written. When no
+   option is right (a misprint), a student who derives the correct value earns
+   the question in full; a letter alone earns 0.
 7. **Question numbers:** match an answer to its question by content when the
    student numbered it wrongly. Numbering that differs from the paper costs 0.5,
    **once per homework**, taken from the first renumbered question that has
    marks to lose; say which numbers were swapped in that row's `missing`.
+   Labels that only change style, in the paper's order ((i)–(iv) written as
+   1–4 or a–d), and a number left out but matched by content are not
+   renumbering.
 8. **A page that cannot be read:** mark what can be read; for questions on that
    page write "Page N could not be read" in `missing`. If a third or more is
    unreadable, reject instead (see below).
@@ -275,7 +292,9 @@ out yourself — without a paper there is often no key either.
    ("9 m" for 9 cm) loses 0.5 from the final-answer share. A wrong label or a
    slip in the working (the area written f′(x) instead of f(x), dy/dx written for
    dy/dt, 20/2 written for 20/9) loses 0.5 from the working share, **once per
-   question**, even when the final answer is right. **Before deducting for a
+   question**, even when the final answer is right. An indefinite integral with
+   no constant of integration loses 0.5 from the final-answer share, as a
+   missing unit does. **Before deducting for a
    slip** (a sign, a digit, a limit), crop and enlarge that line and look again:
    at page scale f(−x) once read as f(x).
 10. **A condition left out costs the same as a condition written wrong.** The
@@ -283,6 +302,8 @@ out yourself — without a paper there is often no key either.
     wrong ("dx/dt = 0", "δx = 0", dividing one vector by another), loses that
     share even when the algebra reaches the right result. A hypothesis only
     restated as a given, never used as the reason for a step, does not earn it.
+    Writing an area as ∫|f| dx and replacing |f| by −f where f < 0 states the
+    sign, so it earns a "below the axis" condition.
     A missing "hence" part scores 0 and the rest is graded; a "hence" worked on
     different functions from the ones asked also scores 0.
 11. **A calculation states the fact it rests on before using it** (ΣP = 1,
@@ -290,7 +311,17 @@ out yourself — without a paper there is often no key either.
     calculation that fact is the condition share (rule 2): using it without
     writing it ("np = 6" with no E(X) = np) loses that share as rule 10 does.
     When a question rests on several facts, the share is split between them in
-    halves, as for a proof with two conditions.
+    halves, as for a proof with two conditions. A fact counts as stated when it
+    is written with its letters: the formula with every number already in
+    (⁴C₂(1/6)²(5/6)²) is a use, not a statement; with p and q still letters
+    (⁴C₂ p² q²) it counts, and so does q = 1 − 1/3 for q = 1 − p. Each question
+    is judged on its own: a fact stated in Q3 does not cover Q4. A correct value
+    for a standard event (p = 1/6 for a doublet) earns the method without its
+    count; advise the count in `nextSteps`. A formula with the actual
+    functions already put in (by parts with log x and 1) is a use too. Any
+    correct form of the fact counts (the section formula written for AB when
+    the question names BA); applying it the wrong way round loses working, not
+    the condition.
 12. **The deductions in rules 7, 9 and 11 stack**, but a question never goes
     below 0.
 
@@ -347,6 +378,16 @@ too dark to read. Retake them in daylight, flat, one page per photo."
   missing question counts (a missing "hence" part is graded, rule 10).
   **After the deadline**, grade what is there and mark the missing questions
   `not_attempted`.
+- **A missing page hides a missing question.** A page that opens partway
+  through an answer, a photo showing the edge of a next page that was not
+  uploaded, or two files in `scans/` with the same checksum (a photo
+  sent twice in place of another), means a page never arrived: check every
+  question is on the pages before marking. Before the deadline that is a
+  rejection naming what is missing; draft the graded fallback too, in case it
+  is saved after the deadline.
+- **Pages from another homework beside complete answers to this one** are left
+  unmarked and reported; grade this homework's pages. It is not a mix-up
+  rejection while every question of this homework is there.
 
 **After the deadline a rejected student cannot hand in again** — the upload is
 closed. The commit script warns you. Then prefer grading what can be read over

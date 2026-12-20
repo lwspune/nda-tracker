@@ -6,6 +6,49 @@ marked is ALSO written into the rule it changes there, so a grader reads the
 rules and never needs this file. Entries are general ("students often drop the
 constant of integration"), never about one submission.
 
+- 2026-12-20: A choice paper (the HSC board paper: attempt any 8 of 12, and so
+  on) is counted in the scheme, not by the grader: the first answers attempted,
+  in page order, up to the section's number; `not_attempted` fill-ins for the
+  lowest-numbered unanswered questions; one row per counted answer, so every
+  grade has the same row count. Answers past the count go unmarked and
+  `nextSteps` says so. Board MCQs scored by the board's rule (right option =
+  full marks) override rule 6 in that scheme only.
+- 2026-12-20: Graders split on small calls again; the general ones became rules.
+  A crossed-out line is not working and an overwritten value is read by its
+  final stroke (rule 1). Enlarge an MCQ letter before scoring it as
+  contradicting its value: a curly d read as an a twice. An unreadable
+  overwritten letter is marked by its value, and an MCQ with no right option
+  (a misprint) is earned by deriving the right value (rule 6). Style-only
+  sub-part labels and an unnumbered answer matched by content are not
+  renumbering (rule 7). A formula with the functions already in is a use, and
+  a correct form of a fact written for the reversed segment still states it
+  (rule 11). A photo showing the edge of an un-uploaded page means a missing
+  page (Rejecting). Compare every page against the reference, since the
+  cross-hand-in check sees page 1 only (Handwriting check).
+- 2026-12-20: Overbars and the rupee sign print as boxes in notes, like
+  sub/superscript letters: write vectors as plain letters and "Rs".
+- 2026-12-20: A proportion (∝) left as the answer to "form the differential
+  equation" is not an equation; the scheme now says so, because one grader had
+  to decide it alone. A "Watch for" line in the scheme is where such a ruling
+  belongs, so a re-mark gets the same answer.
+- 2026-10-24: Graders working in parallel split on the same answer five times
+  in one run, so the coordinator settled each in the scheme and the general
+  ones became rules: one product of written values needs no line of its own
+  (rule 1); a question copied with other numbers is a misread with
+  carry-forward (rule 5); a missing constant of integration costs 0.5 of the
+  final answer (rule 9); ∫|f| with |f| replaced by −f states the sign (rule
+  10); a fact counts as stated only with its letters, judged per question, and
+  a standard event's p needs no count (rule 11). Two saved grades were raised
+  to match.
+- 2026-10-24: A page opening mid-answer and two identical scans both meant a
+  page never arrived; three hand-ins were missing whole questions this way.
+  Check every question is present before marking (GRADING.md, Rejecting).
+- 2026-10-24: Re-pulling a saved grade (`grading:pull -- --id`) brings the
+  pages back unturned while `grade.json` keeps the coordinates of the turned
+  pages, and `grading:rotate` then moves the marks too. To regrade one that was
+  turned: turn the pages, then put back the saved marks (or undo the move).
+- 2026-10-24: The note font has no subscript letters either: "ⁿCᵣ" printed as
+  boxes. Write "nCr p^r q^(n−r)".
 - 2026-10-24: Grading runs through the `/grade` skill: one marking scheme per
   homework, one fresh grader agent per submission, the main session reviewing
   and alone saving. A grader in a fresh context re-read ~7M tokens for one
