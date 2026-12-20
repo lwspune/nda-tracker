@@ -1,6 +1,6 @@
 ---
 name: update-data
-description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), checks student status against EIS's student lists, pulls staff attendance (teachers and other staff) from EIS, and reports today's fee reminders for the owner to send. Student attendance and new-student import will be added here later.
+description: The owner's daily data refresh. Use when the owner says "update data", "update the data", "refresh fees" or /update-data. Exports today's Over Due and EMI reports from EIS in Chrome, imports them into the tracker (dry run, then apply), checks student status and branch moves against EIS's student lists, pulls staff attendance (teachers and other staff) from EIS, and reports today's fee reminders for the owner to send. Student attendance and new-student import will be added here later.
 ---
 
 # Update data
@@ -93,7 +93,7 @@ EIS but is Active here would still get fee reminders.
    npm run eis:check -- --apj="<APJSCH file>" --lws="<LWS file>"
    ```
 
-   Every run, with the owner's standing OK (2026-12-16), does two things:
+   Every run, with the owner's standing OK (2026-12-16, moves 2026-12-20), does three things:
    - copies **Added By** onto each matched student (`students.added_by`, shown on
      the Students page), by the owner's rule: Om Prakash and Chaitanya Takale →
      **Chaitanya Takale**, every other name → **Ravi Nagpurkar**. A blank in EIS
@@ -104,12 +104,28 @@ EIS but is Active here would still get fee reminders.
      because a misread file looks exactly like that. Then check the files and ask
      the owner, naming the count and the students; only on a yes, run again with
      `--allow-many`.
+   - **moves** every student EIS lists under the other branch, or whose tracker
+     batch belongs to the other branch (owner's OK, 2026-12-20): branch set to
+     EIS's, the other-branch batches swapped for the tracker batch EIS names, and
+     the join logged so their missed papers count only from today. Only through
+     the one-to-one list `TRACKER_BATCH_FOR_EIS` in `src/lib/eisStudentCheck.js`:
+     EIS batches are coarser than ours (APJ's "11th + 12th NDA - 2026 - 2028" is
+     our 11th A **and** B), so a section is never read off EIS. At most 5 at once:
+     more moves **nobody** and prints `NOT MOVED`; then check the files and ask
+     the owner, and only on a yes run again with `--allow-many-moves`.
 
    It prints ids only (LWS id + EIS number). Report:
    - **Left in EIS, active here (blocked automatically)**: the LWS ids blocked.
      Give the owner their names in chat (the owner decides by name, not id).
-   - **Active in EIS, blocked here** and **Branch differs**: report only. Never
-     change them; the owner decides.
+   - **Moved**: the LWS ids moved, with from → to. Give the owner their names in
+     chat. **Skipped (edited since the read)**: run again tomorrow, or ask.
+   - **Moved in EIS, needs a batch**: nothing was changed. Give the owner the
+     names, EIS's batch and the tracker's; the owner picks the batch (Students
+     page). When the same EIS batch keeps coming up and always lands in one
+     tracker batch, propose adding the pair to `TRACKER_BATCH_FOR_EIS`
+     (measure it over every active student first, as on 19 Dec 2026).
+   - **Active in EIS, blocked here** and **Branch differs, not moved** (left in
+     EIS or blocked here): report only. Never change them; the owner decides.
    - **Not in the tracker** (active / left per branch): report the counts. Adding
      students is not part of this routine yet.
    - **In neither file (not checked)**: report the counts only if they jumped
@@ -119,7 +135,8 @@ EIS but is Active here would still get fee reminders.
    - **Active in EIS, blocked here** is mostly students of completed batches,
      whose EIS account stays Active (20 on 16 Dec 2026). Report the count, and
      the ids only if it grew.
-3. **Batch differences are not checked**: the owner edits batches by hand.
+3. **Batch differences within a branch are not checked**: the owner edits
+   sections by hand. Only a batch on the wrong branch is fixed (above).
 
 ## 4. Staff attendance
 
@@ -145,7 +162,8 @@ Query today's picture (counts only) and report in a few lines:
   `WABRIDGE_FEE_BEFORE_TEMPLATE_ID` / `WABRIDGE_FEE_OVERDUE_TEMPLATE_ID` set);
 - the call list size (over 90 days late);
 - the student-status check: the counts from step 3, how many Added By names were
-  updated, and who, if anyone, was blocked (names in chat);
+  updated, who, if anyone, was blocked or moved, and who needs a batch (names in
+  chat);
 - staff attendance: the range per branch, teachers and staff saved per branch,
   and any problem left unsaved;
 - "Student attendance and new-student import: not part of this routine yet."

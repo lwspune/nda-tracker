@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS, addedByName, planBlocks, MAX_AUTO_BLOCK } from '../eisStudentCheck'
+import {
+  parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS, addedByName, planBlocks, MAX_AUTO_BLOCK,
+  TRACKER_BATCH_FOR_EIS, trackerBatchForEis, planMoves, MAX_AUTO_MOVE,
+} from '../eisStudentCheck'
 
 const HEADER = ['Sr. No.', 'Enq No.', 'RegistrationNo.', 'RegistrationDate', 'Name', 'Batch',
   'Fees Status', 'Coming Status', 'Account Status', 'Archived Status', 'Quit Date', 'Added By']
@@ -17,9 +20,9 @@ describe('parseEisStudentList', () => {
       row(3, '2500003', { coming: 'Not Coming' }),
     ]))
     expect(r).toEqual([
-      { regNo: '2500001', left: false, signals: [], addedBy: 'Staff One' },
-      { regNo: '2500002', left: true, signals: ['fees status Quit', 'account Block', 'archived', 'not coming', 'quit date 05/06/2026'], addedBy: '' },
-      { regNo: '2500003', left: false, signals: ['not coming'], addedBy: '' },
+      { regNo: '2500001', left: false, signals: [], addedBy: 'Staff One', batch: 'Some batch' },
+      { regNo: '2500002', left: true, signals: ['fees status Quit', 'account Block', 'archived', 'not coming', 'quit date 05/06/2026'], addedBy: '', batch: 'Some batch' },
+      { regNo: '2500003', left: false, signals: ['not coming'], addedBy: '', batch: 'Some batch' },
     ])
   })
 
@@ -190,5 +193,142 @@ describe('planBlocks — the daily automatic block', () => {
 
   it('lets the owner pass the cap explicitly', () => {
     expect(planBlocks(left(11), { allowMany: true }).block).toHaveLength(11)
+  })
+})
+
+// A student moved between branches in EIS: the daily run moves them here too, but only
+// into a tracker batch EIS names one-to-one. EIS batches are coarser than ours (APJ's one
+// "11th + 12th NDA - 2026 - 2028" is our 11th A and 11th B), so a section is never guessed.
+describe('trackerBatchForEis — the one-to-one EIS → tracker batch list', () => {
+  it('holds only batches measured one-to-one on 19 Dec 2026', () => {
+    expect(TRACKER_BATCH_FOR_EIS).toEqual({
+      APJSCH: {
+        '9th NDA 26-27': 'APJ_NDA_9th_(26-27)',
+        '10th NDA - 2026-27': 'APJ_NDA_10th_(26-27)',
+        '12th NDA - 2026-27': 'APJ_NDA_12th_(26-27)',
+      },
+      LWS: {
+        '11th & 12th Integrated - 2 Year (26-28) A': 'LWS_NDA_2Y_(26-28)_A',
+        'CDS-AFCAT - APR 2027': 'LWS_NDA_CDS_Apr27',
+      },
+    })
+  })
+
+  it('reads a cell naming several EIS batches when exactly one of them is on the list', () => {
+    expect(trackerBatchForEis('LWS', 'SPI Crash - 2027, 11th & 12th Integrated - 2 Year (26-28) A'))
+      .toBe('LWS_NDA_2Y_(26-28)_A')
+    expect(trackerBatchForEis('LWS', ' 11th & 12th  Integrated - 2 Year (26-28) A ')).toBe('LWS_NDA_2Y_(26-28)_A')
+  })
+
+  it('gives null for a batch that is not one-to-one, an unknown one, or one naming two targets', () => {
+    expect(trackerBatchForEis('APJSCH', '11th + 12th NDA - 2026 - 2028')).toBeNull()
+    expect(trackerBatchForEis('LWS', 'NDA APR 2027')).toBeNull()
+    expect(trackerBatchForEis('LWS', '')).toBeNull()
+    expect(trackerBatchForEis('LWS', 'CDS-AFCAT - APR 2027, 11th & 12th Integrated - 2 Year (26-28) A')).toBeNull()
+    // A name from the other branch's list does not count.
+    expect(trackerBatchForEis('LWS', '12th NDA - 2026-27')).toBeNull()
+  })
+})
+
+describe('planMoves — the daily branch/batch move', () => {
+  const batchBranch = {
+    'APJ_NDA_11th_(26-27)_A': 'APJ', 'APJ_NDA_12th_(26-27)': 'APJ',
+    'LWS_NDA_2Y_(26-28)_A': 'LWS Pune', 'LWS_NDA_CDS_Apr27': 'LWS Pune',
+  }
+  const LWS_2Y = '11th & 12th Integrated - 2 Year (26-28) A'
+  const e = (regNo, batch, over = {}) => ({ regNo, left: false, signals: [], addedBy: '', batch, ...over })
+  const t = (lws_id, eis_reg_no, branch, batches, account_status = 'Active') =>
+    ({ lws_id, eis_reg_no, branch, batches, account_status })
+
+  it('moves a student EIS lists under the other branch, into the batch EIS names', () => {
+    const r = planMoves({
+      lists: { APJSCH: [], LWS: [e('1', LWS_2Y)] },
+      tracker: [t('S1', '1', 'APJ', ['APJ_NDA_11th_(26-27)_A'])],
+      batchBranch,
+    })
+    expect(r.move).toEqual([{
+      lwsId: 'S1', regNo: '1', eisBranch: 'LWS', eisBatch: LWS_2Y,
+      fromBranch: 'APJ', toBranch: 'LWS Pune', leave: ['APJ_NDA_11th_(26-27)_A'], join: 'LWS_NDA_2Y_(26-28)_A',
+    }])
+    expect(r.needsBatch).toEqual([])
+  })
+
+  it('moves a student whose branch is already right but whose batch is on the other branch', () => {
+    const r = planMoves({
+      lists: { APJSCH: [], LWS: [e('1', LWS_2Y)] },
+      tracker: [t('S1', '1', 'LWS Pune', ['APJ_NDA_11th_(26-27)_A'])],
+      batchBranch,
+    })
+    expect(r.move).toEqual([expect.objectContaining({
+      fromBranch: 'LWS Pune', toBranch: 'LWS Pune', leave: ['APJ_NDA_11th_(26-27)_A'], join: 'LWS_NDA_2Y_(26-28)_A',
+    })])
+  })
+
+  it('keeps batches already on the right branch, and does not re-join one the student holds', () => {
+    const r = planMoves({
+      lists: { APJSCH: [], LWS: [e('1', LWS_2Y)] },
+      tracker: [t('S1', '1', 'APJ', ['LWS_NDA_2Y_(26-28)_A', 'APJ_NDA_12th_(26-27)'])],
+      batchBranch,
+    })
+    expect(r.move).toEqual([expect.objectContaining({ leave: ['APJ_NDA_12th_(26-27)'], join: null })])
+  })
+
+  it('changes nothing for a student whose branch and batches already agree, however EIS names the batch', () => {
+    const r = planMoves({
+      lists: { APJSCH: [e('1', '11th + 12th NDA - 2026 - 2028')], LWS: [] },
+      tracker: [t('S1', '1', 'APJ', ['APJ_NDA_11th_(26-27)_A'])],
+      batchBranch,
+    })
+    expect(r).toEqual({ move: [], needsBatch: [], held: [] })
+  })
+
+  it('never guesses a section: a move with no one-to-one batch is listed for the owner and nothing changes', () => {
+    const r = planMoves({
+      lists: { APJSCH: [e('1', '11th + 12th NDA - 2026 - 2028')], LWS: [] },
+      tracker: [t('S1', '1', 'LWS Pune', ['LWS_NDA_2Y_(26-28)_A'])],
+      batchBranch,
+    })
+    expect(r.move).toEqual([])
+    expect(r.needsBatch).toEqual([{
+      lwsId: 'S1', regNo: '1', eisBranch: 'APJSCH', eisBatch: '11th + 12th NDA - 2026 - 2028',
+      trackerBranch: 'LWS Pune', trackerBatches: ['LWS_NDA_2Y_(26-28)_A'],
+    }])
+  })
+
+  it('lists rather than moves when the listed batch no longer exists on that branch here', () => {
+    const r = planMoves({
+      lists: { APJSCH: [], LWS: [e('1', LWS_2Y)] },
+      tracker: [t('S1', '1', 'APJ', ['APJ_NDA_11th_(26-27)_A'])],
+      batchBranch: { 'APJ_NDA_11th_(26-27)_A': 'APJ' },
+    })
+    expect(r.move).toEqual([])
+    expect(r.needsBatch.map(x => x.lwsId)).toEqual(['S1'])
+  })
+
+  it('leaves alone students who left in EIS, students blocked here, and batches whose branch is unknown', () => {
+    const r = planMoves({
+      lists: { APJSCH: [], LWS: [e('1', LWS_2Y, { left: true }), e('2', LWS_2Y), e('3', LWS_2Y)] },
+      tracker: [
+        t('S1', '1', 'APJ', ['APJ_NDA_11th_(26-27)_A']),
+        t('S2', '2', 'APJ', ['APJ_NDA_11th_(26-27)_A'], 'Block'),
+        t('S3', '3', 'LWS Pune', ['Some_Legacy_Batch']),
+      ],
+      batchBranch,
+    })
+    expect(r).toEqual({ move: [], needsBatch: [], held: [] })
+  })
+
+  it(`moves at most ${5} at once; more moves nobody, the way a misread file would look`, () => {
+    expect(MAX_AUTO_MOVE).toBe(5)
+    const many = (n) => ({
+      lists: { APJSCH: [], LWS: Array.from({ length: n }, (_, i) => e(String(i), LWS_2Y)) },
+      tracker: Array.from({ length: n }, (_, i) => t(`S${i}`, String(i), 'APJ', ['APJ_NDA_11th_(26-27)_A'])),
+      batchBranch,
+    })
+    expect(planMoves(many(5)).move).toHaveLength(5)
+    const r = planMoves(many(6))
+    expect(r.move).toEqual([])
+    expect(r.held).toHaveLength(6)
+    expect(planMoves({ ...many(6), allowMany: true }).move).toHaveLength(6)
   })
 })

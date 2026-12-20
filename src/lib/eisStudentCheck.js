@@ -2,8 +2,8 @@
 //
 // EIS (eisdigital.com → Student Search → Export Data → All Data) is the office's record of who has
 // left. The tracker's account_status is what the fee reminders, WhatsApp sends and student login
-// read. This module finds where the two disagree so the daily "update data" run can report it.
-// Pure: no I/O. The script in scripts/eis/checkStudents.js does the reading and the one write.
+// read. This module finds where the two disagree so the daily "update data" run can report it,
+// and plans the changes it makes. Pure: no I/O. The script in scripts/eis/checkStudents.js reads and writes.
 
 import { isBlockedStatus } from './accountStatus.js'
 
@@ -50,7 +50,7 @@ const regKey = (v) => cell(v).toLowerCase()
 
 /**
  * Rows of an EIS Student List sheet (array of arrays, as xlsx's sheet_to_json({header:1}) gives)
- * → [{ regNo, left, signals[], addedBy }]. Only rows numbered in the first column are students.
+ * → [{ regNo, left, signals[], addedBy, batch }]. batch is EIS's Batch cell as written ('' when absent). Only rows numbered in the first column are students.
  * addedBy is EIS's "Added By" (the staff member who registered them); '' when blank or absent.
  */
 export function parseEisStudentList(rows) {
@@ -67,6 +67,7 @@ export function parseEisStudentList(rows) {
   }
   if (Object.values(at).some((i) => i < 0)) throw new Error(NOT_A_STUDENT_LIST)
   const addedByAt = col('Added By')   // optional: an older export without it reads as blank
+  const batchAt = col('Batch')         // optional too: without it nobody is moved
 
   const out = []
   for (const r of rows.slice(headerAt + 1)) {
@@ -91,7 +92,11 @@ export function parseEisStudentList(rows) {
     // status never appear alone, and alone they must not block a student (blocking stops login
     // and every WhatsApp message). They stay in `signals` as detail.
     const left = (acct && acct.toLowerCase() !== 'active') || Boolean(cell(r[at.archived]))
-    out.push({ regNo, left, signals, addedBy: addedByAt < 0 ? '' : personName(r[addedByAt]) })
+    out.push({
+      regNo, left, signals,
+      addedBy: addedByAt < 0 ? '' : personName(r[addedByAt]),
+      batch: batchAt < 0 ? '' : personName(r[batchAt]),
+    })
   }
   return out
 }
@@ -155,4 +160,88 @@ export function compareEisStudents({ lists, tracker }) {
   }
 
   return { leftButActive, activeButBlocked, branchDiffers, addedByUpdates, notInTracker, missingFromFile }
+}
+
+// ── Moves between branches (2026-12-20) ─────────────────────────────────────
+//
+// A student EIS lists under the other branch, or whose tracker batch belongs to the
+// other branch, is moved here on every run (owner's OK, 2026-12-20): branch set to
+// EIS's, the other-branch batches swapped for the tracker batch EIS names. Only through
+// this list of EIS batches measured one-to-one with ours (19 Dec 2026 exports, every
+// active student). EIS batches are coarser than ours: APJ's "11th + 12th NDA - 2026 -
+// 2028" is our 11th A and 11th B (38/46), and EIS's LWS (25-27) A/B do not match our A/B
+// (EIS B = 15 of our A + 15 of our B), so a section is never read off EIS. Anything not
+// here is listed for the owner and left alone. Add a pair only after measuring it.
+export const TRACKER_BATCH_FOR_EIS = {
+  APJSCH: {
+    '9th NDA 26-27': 'APJ_NDA_9th_(26-27)',
+    '10th NDA - 2026-27': 'APJ_NDA_10th_(26-27)',
+    '12th NDA - 2026-27': 'APJ_NDA_12th_(26-27)',
+  },
+  LWS: {
+    '11th & 12th Integrated - 2 Year (26-28) A': 'LWS_NDA_2Y_(26-28)_A',
+    'CDS-AFCAT - APR 2027': 'LWS_NDA_CDS_Apr27',
+  },
+}
+
+// More moves than this at once is what a misread file looks like: then nobody is
+// moved and they are listed (--allow-many-moves on the owner's word).
+export const MAX_AUTO_MOVE = 5
+
+/** EIS's Batch cell (may name several, comma-joined) → the one tracker batch, or null. */
+export function trackerBatchForEis(eisBranch, eisBatch) {
+  const list = TRACKER_BATCH_FOR_EIS[eisBranch] || {}
+  const targets = new Set(
+    String(eisBatch || '').split(',').map(personName).filter(Boolean)
+      .map((name) => list[name]).filter(Boolean),
+  )
+  return targets.size === 1 ? [...targets][0] : null
+}
+
+/**
+ * lists:       { APJSCH: parsed[], LWS: parsed[] }
+ * tracker:     [{ lws_id, eis_reg_no, branch, account_status, batches[] }]
+ * batchBranch: faculty_state.syllabusBatchBranches — { [tracker batch]: branch }
+ *
+ * Only students active in EIS and not blocked here. A batch whose branch is unknown is
+ * never counted as wrong. → { move, needsBatch, held }:
+ *   move:       [{ lwsId, regNo, eisBranch, eisBatch, fromBranch, toBranch, leave[], join }]
+ *               join is null when the student already holds the batch
+ *   needsBatch: [{ lwsId, regNo, eisBranch, eisBatch, trackerBranch, trackerBatches[] }]
+ *   held:       the moves, when more than MAX_AUTO_MOVE and not allowMany
+ */
+export function planMoves({ lists, tracker, batchBranch = {}, allowMany = false }) {
+  const byReg = new Map()
+  for (const s of tracker || []) {
+    const k = regKey(s.eis_reg_no)
+    if (k) byReg.set(k, s)
+  }
+  const move = []
+  const needsBatch = []
+  for (const [eisBranch, list] of Object.entries(lists || {})) {
+    const want = TRACKER_BRANCH_FOR_EIS[eisBranch]
+    if (!want) continue
+    for (const e of list || []) {
+      const t = byReg.get(regKey(e.regNo))
+      if (!t || e.left || isBlockedStatus(cell(t.account_status))) continue
+      const batches = t.batches || []
+      const leave = batches.filter((b) => batchBranch[b] && batchBranch[b] !== want)
+      if (cell(t.branch) === want && !leave.length) continue
+      const target = trackerBatchForEis(eisBranch, e.batch)
+      if (!target || batchBranch[target] !== want) {
+        needsBatch.push({
+          lwsId: t.lws_id, regNo: e.regNo, eisBranch, eisBatch: e.batch || '',
+          trackerBranch: cell(t.branch), trackerBatches: batches,
+        })
+        continue
+      }
+      move.push({
+        lwsId: t.lws_id, regNo: e.regNo, eisBranch, eisBatch: e.batch || '',
+        fromBranch: cell(t.branch), toBranch: want, leave,
+        join: batches.includes(target) ? null : target,
+      })
+    }
+  }
+  if (move.length > MAX_AUTO_MOVE && !allowMany) return { move: [], needsBatch, held: move }
+  return { move, needsBatch, held: [] }
 }
