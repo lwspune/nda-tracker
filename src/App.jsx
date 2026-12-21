@@ -32,7 +32,7 @@ import AttendancePage from './pages/Attendance'
 import SchoolAttendancePage from './pages/SchoolAttendance'
 import ScanSheetsPage from './pages/ScanSheets'
 import HostelAttendancePage from './pages/HostelAttendance'
-import { isSchoolAttendancePath, isHostelAttendancePath, isScanPath, scanExamIdFromSearch, isFeesPath } from './lib/routing'
+import { isSchoolAttendancePath, isHostelAttendancePath, isScanPath, scanExamIdFromSearch, isFeesPath, isMyPagePath } from './lib/routing'
 import { hasHostelAccess, findTeacherByEmail } from './lib/teacherDay'
 import { hasPermission, STAFF_PERMISSIONS } from './lib/staffPermissions'
 
@@ -250,7 +250,7 @@ function StaffCaptureRoute({ surface, session, onLogout }) {
 
 // ── Online Admin Portal ────────────────────────────────────────
 // Vercel + Supabase auth session, no teacher role metadata. Same layout as dev admin mode.
-function OnlineAdminPortal({ session, onLogout }) {
+export function OnlineAdminPortal({ session, onLogout }) {
   const activePage = useStore(s => s.activePage)
   const setActivePage = useStore(s => s.setActivePage)
   const setScanExam = useStore(s => s.setScanExam)
@@ -267,6 +267,9 @@ function OnlineAdminPortal({ session, onLogout }) {
     // /fees: the link the superadmin hands the fee collection staff, opened here
     // by the superadmin themself. The page gates itself for anyone else.
     if (isFeesPath(window.location.pathname, import.meta.env.BASE_URL)) { setActivePage('fees'); return }
+    // /my-page: the link the superadmin hands teachers, opened here by the
+    // superadmin themself, lands on Teachers, where the link is copied from.
+    if (isMyPagePath(window.location.pathname, import.meta.env.BASE_URL)) { setActivePage('teachers'); return }
     if (!isScanPath(window.location.pathname, import.meta.env.BASE_URL)) return
     const examId = scanExamIdFromSearch(window.location.search)
     if (examId) setScanExam(examId)
@@ -362,10 +365,12 @@ export function TeacherPortal({ session, onLogout }) {
       await loadQuizzesFromSupabase()
       // Filing today's periods is the job a teacher opens this for — land there,
       // not on the Dashboard. Set once on mount so later navigation sticks.
-      // The /fees link lands fee collection staff on Fees instead.
+      // The /fees link lands fee collection staff on Fees instead, and the
+      // /my-page link lands a teacher on their own page.
       const feesLink = isFeesPath(window.location.pathname, import.meta.env.BASE_URL)
         && hasPermission(data?.timetableTeachers, session?.user?.email, 'fees')
-      setActivePage(feesLink ? 'fees' : 'schoolAttendance')
+      const myPageLink = isMyPagePath(window.location.pathname, import.meta.env.BASE_URL)
+      setActivePage(feesLink ? 'fees' : myPageLink ? 'myPage' : 'schoolAttendance')
       setLoaded(true)
     }
     loadAll()

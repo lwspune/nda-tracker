@@ -367,3 +367,28 @@ describe('other staff', () => {
     expect(mockStore.loadStaffList).not.toHaveBeenCalled()
   })
 })
+
+// The link superadmin copies and shares with teachers.
+describe('teacher link', () => {
+  it('shows superadmin the /my-page link to copy', async () => {
+    mockStore.isSuperadmin = true
+    renderAs('admin')
+    await screen.findByRole('button', { name: /Vishal Bangar/ })
+    expect(screen.getByText(`${window.location.origin}/my-page`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /copy/i })).toBeInTheDocument()
+  })
+
+  it('does not show it to a teacher', async () => {
+    renderAs('teacher', { email: 'vishal@lws.in' })
+    await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
+    expect(screen.queryByText(/\/my-page/)).not.toBeInTheDocument()
+  })
+
+  it('does not show it on a teacher opened from the list', async () => {
+    mockStore.isSuperadmin = true
+    renderAs('admin')
+    fireEvent.click(await screen.findByRole('button', { name: /Pranjali Kate/ }))
+    await screen.findByRole('heading', { level: 1, name: 'Pranjali Kate' })
+    expect(screen.queryByText(/\/my-page/)).not.toBeInTheDocument()
+  })
+})

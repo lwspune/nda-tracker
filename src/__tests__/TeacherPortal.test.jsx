@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react'
 const state = {
   activePage: 'monthlyReports',
   setActivePage: vi.fn(),
+  setScanExam: vi.fn(),
   loadRemoteData: vi.fn(),
   loadExamsFromSupabase: vi.fn().mockResolvedValue(),
   loadQuizzesFromSupabase: vi.fn().mockResolvedValue(),
@@ -36,7 +37,7 @@ vi.mock('../pages/Teachers', () => ({
   default: ({ email }) => <div data-testid="teachers-page" data-email={email ?? ''} />,
 }))
 
-import { TeacherPortal } from '../App'
+import { TeacherPortal, OnlineAdminPortal } from '../App'
 
 const SESSION = { user: { email: 'asha@lwspune.com' } }
 
@@ -165,5 +166,44 @@ describe('TeacherPortal — Fee collection permission', () => {
     await screen.findByTestId('sidebar')
     expect(state.setActivePage).toHaveBeenCalledWith('schoolAttendance')
     expect(state.setActivePage).not.toHaveBeenCalledWith('fees')
+  })
+})
+
+// The link the owner shares with teachers (copied from the Teachers page). It
+// only picks the starting page; the sidebar and every other page stay as usual.
+describe('TeacherPortal — the /my-page link', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('lands on My Page when opened from the /my-page link', async () => {
+    window.history.replaceState(null, '', '/my-page')
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('sidebar')
+    expect(state.setActivePage).toHaveBeenCalledWith('myPage')
+    expect(state.setActivePage).not.toHaveBeenCalledWith('schoolAttendance')
+  })
+
+  it('still lands on School attendance from the plain link', async () => {
+    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    await screen.findByTestId('sidebar')
+    expect(state.setActivePage).toHaveBeenCalledWith('schoolAttendance')
+    expect(state.setActivePage).not.toHaveBeenCalledWith('myPage')
+  })
+})
+
+// Superadmin opening the same link lands on the Teachers page (where it is copied).
+describe('OnlineAdminPortal — the /my-page link', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('lands on Teachers when opened from the /my-page link', () => {
+    window.history.replaceState(null, '', '/my-page')
+    render(<OnlineAdminPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(state.setActivePage).toHaveBeenCalledWith('teachers')
+  })
+
+  it('leaves the page alone from the plain link', () => {
+    render(<OnlineAdminPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(state.setActivePage).not.toHaveBeenCalled()
   })
 })

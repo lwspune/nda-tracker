@@ -78,3 +78,15 @@ export function isFeesPath(pathname, baseUrl = '/') {
   const path = String(pathname || '/').replace(baseUrl, '/')
   return path === FEES_PATH || path === `${FEES_PATH}/`
 }
+
+// My Page, for teachers (owner, 2026-12-21): the owner copies this from the
+// Teachers page and shares it; a teacher signs in and lands on their own page
+// instead of School attendance. It only picks the starting page: the sidebar and
+// every other page a teacher can reach stay as usual, and what loads is decided
+// by the sign-in and RLS, not by the URL.
+export const MY_PAGE_PATH = '/my-page'
+
+export function isMyPagePath(pathname, baseUrl = '/') {
+  const path = String(pathname || '/').replace(baseUrl, '/')
+  return path === MY_PAGE_PATH || path === `${MY_PAGE_PATH}/`
+}

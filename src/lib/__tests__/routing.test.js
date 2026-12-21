@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   isSchoolAttendancePath, isHostelAttendancePath, buildCaptureUrl, isScanPath,
-  scanExamIdFromSearch, buildScanUrl, isFeesPath, FEES_PATH,
+  scanExamIdFromSearch, buildScanUrl, isFeesPath, FEES_PATH, isMyPagePath, MY_PAGE_PATH,
   SCHOOL_ATTENDANCE_PATH, HOSTEL_ATTENDANCE_PATH,
 } from '../routing'
 
@@ -159,5 +159,30 @@ describe('isFeesPath', () => {
 
   it('builds a shareable link with buildCaptureUrl', () => {
     expect(buildCaptureUrl(FEES_PATH, 'https://nda-tracker.vercel.app', '/')).toBe('https://nda-tracker.vercel.app/fees')
+  })
+})
+
+// The link the owner shares with teachers: they sign in and land on My Page.
+describe('isMyPagePath', () => {
+  it('is /my-page', () => {
+    expect(MY_PAGE_PATH).toBe('/my-page')
+  })
+
+  it('matches on the Vercel base and under the GitHub Pages base', () => {
+    expect(isMyPagePath('/my-page', '/')).toBe(true)
+    expect(isMyPagePath('/my-page/', '/')).toBe(true)
+    expect(isMyPagePath('/nda-tracker/my-page', '/nda-tracker/')).toBe(true)
+  })
+
+  it('does not match the root, other pages or a lookalike', () => {
+    expect(isMyPagePath('/', '/')).toBe(false)
+    expect(isMyPagePath('/my-page-old', '/')).toBe(false)
+    expect(isMyPagePath('/fees', '/')).toBe(false)
+    expect(isMyPagePath(undefined)).toBe(false)
+  })
+
+  it('builds a shareable link with buildCaptureUrl', () => {
+    expect(buildCaptureUrl(MY_PAGE_PATH, 'https://nda-tracker.vercel.app', '/')).toBe('https://nda-tracker.vercel.app/my-page')
+    expect(buildCaptureUrl(MY_PAGE_PATH, 'https://x.github.io', '/nda-tracker/')).toBe('https://x.github.io/nda-tracker/my-page')
   })
 })

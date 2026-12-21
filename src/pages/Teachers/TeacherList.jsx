@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import useStore from '../../store/useStore'
 import { sortTeachersByName } from '../../lib/timetable'
 import { groupStaff } from '../../lib/teachers/staffGroups'
-import { PageHeader, EmptyState, Alert } from '../../components/ui'
+import { PageHeader, EmptyState, Alert, CopyLinkBar } from '../../components/ui'
+import { buildCaptureUrl, MY_PAGE_PATH } from '../../lib/routing'
 
 const CARD = `card w-full text-left px-4 py-3 min-h-[44px] flex items-center justify-between gap-3
               hover:border-accent/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50`
@@ -49,6 +50,11 @@ export default function TeacherList({ teachers, onOpen, onOpenStaff }) {
       <PageHeader
         title="Teachers"
         sub={`${sorted.length} teachers${staff.length ? ` · ${staff.length} other staff` : ''}${waiting ? ` · ${waiting} leave request${waiting === 1 ? '' : 's'} waiting` : ''}`}
+      />
+      <CopyLinkBar
+        label="Teacher link"
+        url={buildCaptureUrl(MY_PAGE_PATH, window.location.origin, import.meta.env.BASE_URL)}
+        hint="Teachers sign in with their own login and see only their own page."
       />
       {error && <div className="mb-4"><Alert type="error">Could not load leave requests: {error}</Alert></div>}
       {staffError && <div className="mb-4"><Alert type="error">{staffError}</Alert></div>}
