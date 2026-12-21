@@ -3,7 +3,6 @@ import useStore from '../../store/useStore'
 import { Alert, Spinner } from '../../components/ui'
 import { fmtClock, fmtDate, fmtDateShort, fmtTimestamp } from '../../lib/dates'
 import { buildTeacherMonth, fmtDuration, shiftMonth, summarizeMonth, teacherBranchBatches, workedMinutes } from '../../lib/teachers/teacherMonth'
-import ApplyLeaveModal from './ApplyLeaveModal'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
@@ -41,7 +40,9 @@ const staffMembersOf = key => key.split(',').map(p => {
   return { branch, empCode }
 })
 
-export default function AttendanceSection({ teacher = null, staff = null, today, canApply = false, canDecide = false }) {
+// reloadSignal: bumped by the page when it changes this person's leave (Apply
+// for leave sits in the page heading), so the month reads again.
+export default function AttendanceSection({ teacher = null, staff = null, today, canApply = false, canDecide = false, reloadSignal = 0 }) {
   const headingId = useId()
   const timetables = useStore(s => s.timetables)
   const mappings   = useStore(s => s.timetableMappings)
@@ -55,7 +56,6 @@ export default function AttendanceSection({ teacher = null, staff = null, today,
   const [month, setMonth] = useState(thisMonth)
   const [data, setData] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [applyOpen, setApplyOpen] = useState(false)
   const [busy, setBusy] = useState(null)
   const [actionError, setActionError] = useState(null)
 
@@ -73,7 +73,7 @@ export default function AttendanceSection({ teacher = null, staff = null, today,
       : loadMonth({ teacherId, ...range })
     read.then(r => { if (!cancelled) setData(r) })
     return () => { cancelled = true }
-  }, [loadMonth, loadStaffMonth, teacherId, staffKey, month, reloadKey])
+  }, [loadMonth, loadStaffMonth, teacherId, staffKey, month, reloadKey, reloadSignal])
 
   const reload = useCallback(() => setReloadKey(k => k + 1), [])
 
@@ -110,11 +110,6 @@ export default function AttendanceSection({ teacher = null, staff = null, today,
           <span className="text-[13px] font-semibold text-ink-2 min-w-[120px] text-center">{monthLabel(month)}</span>
           <button type="button" className="btn btn-secondary min-h-[44px] min-w-[44px] justify-center disabled:opacity-40 disabled:cursor-not-allowed" aria-label="Next month"
                   disabled={month >= thisMonth} onClick={() => setMonth(m => shiftMonth(m, 1))}>›</button>
-          {canApply && (
-            <button type="button" className="btn btn-primary min-h-[44px] text-[13px]" onClick={() => setApplyOpen(true)}>
-              Apply for leave
-            </button>
-          )}
         </div>
       </div>
 
@@ -230,14 +225,6 @@ export default function AttendanceSection({ teacher = null, staff = null, today,
             </div>
           )}
         </>
-      )}
-
-      {applyOpen && (
-        <ApplyLeaveModal
-          today={today}
-          onClose={() => setApplyOpen(false)}
-          onApplied={() => { setApplyOpen(false); reload() }}
-        />
       )}
     </section>
   )

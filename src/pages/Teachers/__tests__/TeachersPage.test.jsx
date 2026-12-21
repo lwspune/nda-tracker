@@ -392,3 +392,32 @@ describe('teacher link', () => {
     expect(screen.queryByText(/\/my-page/)).not.toBeInTheDocument()
   })
 })
+
+// Owner, 2026-12-21: the day's lectures first, then the month's attendance; and
+// Apply for leave beside the name rather than inside the attendance box.
+describe('page layout', () => {
+  it('puts Daily lectures above Daily attendance', async () => {
+    renderAs('teacher', { email: 'vishal@lws.in' })
+    const lectures = await screen.findByRole('region', { name: /Daily lectures/ })
+    const attendance = screen.getByRole('region', { name: /Daily attendance/ })
+    expect(lectures.compareDocumentPosition(attendance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('puts Apply for leave in the heading beside the name, not in the attendance box', async () => {
+    renderAs('teacher', { email: 'vishal@lws.in' })
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
+    const apply = screen.getByRole('button', { name: /Apply for leave/ })
+    const attendance = screen.getByRole('region', { name: /Daily attendance/ })
+    expect(within(attendance).queryByRole('button', { name: /Apply for leave/ })).not.toBeInTheDocument()
+    expect(heading.parentElement.parentElement).toContainElement(apply)
+  })
+
+  it("shows superadmin the back button and no Apply on a teacher's page", async () => {
+    mockStore.isSuperadmin = true
+    renderAs('admin')
+    fireEvent.click(await screen.findByRole('button', { name: /Vishal Bangar/ }))
+    await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
+    expect(screen.getByRole('button', { name: /All teachers/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Apply for leave/ })).not.toBeInTheDocument()
+  })
+})
