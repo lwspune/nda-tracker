@@ -171,10 +171,10 @@ For an audit or a data-subject request, the following tables hold student PII:
 
 | Table | PII columns | Who reads |
 |---|---|---|
-| `teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves` | `teacher_id`, swipe times, leave reasons | superadmin, and the teacher their own rows |
+| `teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves` | `teacher_id` / `person_id`, swipe times, leave reasons | superadmin, the person their own rows, and their managers up the chain (2026-12-21) |
 | `teacher_eis_links` | `emp_code`, `eis_name` | service role only |
 | `staff_members` (2026-12-19) | `name`, `role`, `emp_code` | superadmin only |
-| `staff_attendance`, `staff_attendance_pulls` (2026-12-19) | swipe times per day | superadmin only |
+| `staff_attendance`, `staff_attendance_pulls` (2026-12-19) | swipe times per day | superadmin, the person their own, and their managers up the chain (2026-12-21) |
 | `staff_people` (2026-12-21) | `name`, `designation`, who each person reports to, active/left, role + extras, `login_email` (staff who do not teach) | superadmin only; written through `staff_person_add/update/set_access`, and `login_email` by `api/teacher-account.js` (service role) |
 | `staff_roles` (2026-12-21) | role names and their permission keys (no personal data) | superadmin only; written through `staff_role_save/delete` |
 

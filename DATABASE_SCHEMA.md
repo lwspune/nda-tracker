@@ -707,7 +707,8 @@ PK `(branch, emp_code)` · `teacher_id` · `eis_name` · `linked_at`. Written by
 | Column | Type | Default | Notes |
 |---|---|---|---|
 | `id` | uuid PK | `gen_random_uuid()` | |
-| `teacher_id` | text NOT NULL | — | Always the caller's own (`current_teacher_id()`), never a parameter |
+| `person_id` | uuid NOT NULL | — | FK → `staff_people`. The caller's own (`current_staff_person_id()`), never a parameter. 2026-12-21 |
+| `teacher_id` | text | — | The person's teacher id, copied by `teacher_leave_apply`; NULL for staff who do not teach (nullable since 2026-12-21) |
 | `from_date` / `to_date` | date NOT NULL | — | Full days. CHECK forwards and `to − from < 31` |
 | `reason` | text NOT NULL | — | CHECK 3–300 characters after trim |
 | `status` | text NOT NULL | `'pending'` | `pending` · `approved` · `rejected` · `cancelled` |
@@ -715,15 +716,18 @@ PK `(branch, emp_code)` · `teacher_id` · `eis_name` · `linked_at`. Written by
 | `decided_by` / `decided_at` | text / timestamptz | nullable | CHECK set **iff** `approved`/`rejected` |
 | `decision_note` | text | nullable | |
 
-Indexes `(teacher_id, from_date)`, partial `(status) WHERE status='pending'`.
+Indexes `(teacher_id, from_date)`, `(person_id)`, partial `(status) WHERE status='pending'`. The table keeps its name although any staff member can apply (migration `20261221140000_staff_teams.sql`, check `supabase/tests/staff_teams.sql`).
 
 ### Functions
 
 | Function | Who | What |
 |---|---|---|
-| `teacher_leave_apply(p_from, p_to, p_reason)` | `role='teacher'` linked to one record (else 42501) | Rules (22023): forwards, ≤ 31 days, reason 3–300, `p_from` no earlier than 7 days before **IST** today. Advisory lock per teacher, then refuses overlap with their own pending/approved leave (23P01). Returns the id |
-| `teacher_leave_cancel(p_id)` | the leave's own teacher | Pending only → `cancelled` |
-| `teacher_leave_decide(p_id, p_approve, p_note)` | `app_metadata.role='superadmin'` only | Pending only → `approved`/`rejected`, stamps `decided_by/at` |
+| `teacher_leave_apply(p_from, p_to, p_reason)` | an active staff sign-in (`current_staff_person_id()`; else 42501) | Rules (22023): forwards, ≤ 31 days, reason 3–300, `p_from` no earlier than 7 days before **IST** today. Advisory lock per person, then refuses overlap with their own pending/approved leave (23P01). Stores `person_id` + the person's `teacher_id`. Returns the id |
+| `teacher_leave_cancel(p_id)` | the leave's own person | Pending only → `cancelled` |
+| `teacher_leave_decide(p_id, p_approve, p_note)` | `app_metadata.role='superadmin'`, **or** the person's direct manager (an active staff sign-in, never the person); else 42501 | Pending only → `approved`/`rejected`, stamps `decided_by/at` |
+| `my_team()` | any signed-in | The active people below the caller: `[{id, name, designation, teacherId, reportsTo, direct, members}]`, `[]` when none. 2026-12-21 |
+| `my_team_ids()` · `my_team_teacher_ids()` · `my_staff_codes()` | any signed-in | Everyone below the caller (ids / teacher ids / EIS codes; the codes include the caller's own). Definer functions the row policies call, so the register stays superadmin-only |
+| `staff_team_below(p_person)` | internal | Recursive walk down `reports_to`; no grant to `authenticated` |
 | `teacher_attendance_replace(p_teacher_id, p_branch, p_from, p_to, p_days, p_emp_code, p_pulled_by)` | `service_role` only | One transaction: checks the teacher id exists in `timetableTeachers`, deletes that teacher+branch+range, inserts each day (refuses one outside the range or with no swipes), records the pull. A day EIS no longer shows disappears on a re-pull. Called by `npm run staff:save` |
 
 All four are `SECURITY DEFINER` with `search_path = ''`.
@@ -880,9 +884,9 @@ Seeded: Teacher (none), Coordinator (results, attendanceLogs, timetable), Warden
 | **`attendance_report_sends`** | ✓ | Read/insert/delete — authenticated **except** `app_metadata.role = 'teacher'`; no update policy. Office only: the report is parent-facing. |
 | **`teacher_feedback`** | ✓ | **Superadmin only** — `(auth.jwt() -> 'app_metadata' ->> 'role') = 'superadmin'` (migrated from the self-editable `user_metadata` on 2026-09-10). |
 | **`student_fee_plans`, `fee_installments`, `fee_payments`, `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes`** | ✓ | **Superadmin only** — same `app_metadata` predicate, one `fees_superadmin_all` policy each. The plain admin login is excluded by design. The four reminder tables also admit **fee collection staff** (`is_fee_staff()`: read, plus inserting their own call notes). See §11. |
-| **`teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves`** | ✓ | **Read only, superadmin or own** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin' OR teacher_id = current_teacher_id())`. No write policy and no write grant: leave goes through `teacher_leave_*`, the pull through the service-role-only `teacher_attendance_replace`. A plain admin (no role claim) reads nothing. See §12. |
+| **`teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves`** | ✓ | **Read only, superadmin, own, or their managers** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin' OR teacher_id = current_teacher_id() OR teacher_id IN my_team_teacher_ids())`; on `teacher_leaves` the own/team test is `person_id = current_staff_person_id() OR person_id IN my_team_ids()` (2026-12-21). No write policy and no write grant: leave goes through `teacher_leave_*`, the pull through the service-role-only `teacher_attendance_replace`. A plain admin (no role claim) reads nothing. See §12. |
 | **`teacher_eis_links`** | ✓ | **No grant to anon/authenticated** — the save script (service role) only. |
-| **`staff_members`, `staff_attendance`, `staff_attendance_pulls`** | ✓ | **Read only, superadmin only** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin')`; teachers and the plain admin read nothing. Written only by the service-role-only `staff_attendance_replace`. See §12b. |
+| **`staff_members`, `staff_attendance`, `staff_attendance_pulls`** | ✓ | **Read only, superadmin only** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin')`; on `staff_attendance(_pulls)` also `(branch, emp_code) IN my_staff_codes()` — the person's own codes and their team's (2026-12-21). Written only by the service-role-only `staff_attendance_replace`. See §12b. |
 | **`staff_people`** | ✓ | **Read only, superadmin only** — same predicate. Written only through `staff_person_add` / `staff_person_update` / `staff_person_set_access` (superadmin) and the login endpoint's service role (`login_email`); the tree and login rules are the `staff_people_guard` and `staff_people_login_guard` triggers. A staff member reads their own access through `my_staff_access()`, never the table. See §12c. |
 | **`staff_roles`** | ✓ | **Read only, superadmin only** — same predicate. Written only through `staff_role_save` / `staff_role_delete` (superadmin). See §12c. |
 | **`teacher_calendar_blocks`** | ✓ | **No public policy** — anon/authenticated denied; only the service-role client (`api/sync-calendar.js`) reaches it. |
