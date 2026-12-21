@@ -172,6 +172,7 @@ For an audit or a data-subject request, the following tables hold student PII:
 | `teacher_eis_links` | `emp_code`, `eis_name` | service role only |
 | `staff_members` (2026-12-19) | `name`, `role`, `emp_code` | superadmin only |
 | `staff_attendance`, `staff_attendance_pulls` (2026-12-19) | swipe times per day | superadmin only |
+| `staff_people` (2026-12-21) | `name`, `designation`, who each person reports to, active/left | superadmin only; written through `staff_person_add/update` |
 
 The pull file the staff-attendance skill builds holds staff names and emails: session scratchpad only, never the repo, deleted after the save. To remove a staff member: delete their `staff_attendance` and `staff_attendance_pulls` rows, then the `staff_members` row (FKs, no cascade); a later pull adds them back while EIS still lists them.
 
