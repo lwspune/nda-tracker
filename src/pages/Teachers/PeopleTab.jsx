@@ -28,11 +28,17 @@ export default function PeopleTab({ people, register, roles, pending, onOpen, on
   const [otherName, setOtherName] = useState('')
 
   const roleName = useMemo(() => new Map(roles.map(r => [r.id, r.name])), [roles])
-  const pendingByTeacher = useMemo(() => {
+  // Waiting requests per person: every request carries its person since
+  // 2026-12-21 (teacher id kept as the fallback for an older row).
+  const pendingByPerson = useMemo(() => {
+    const byTeacher = new Map(people.filter(p => p.teacherId).map(p => [p.teacherId, p.id]))
     const m = {}
-    for (const l of pending) m[l.teacherId] = (m[l.teacherId] ?? 0) + 1
+    for (const l of pending) {
+      const id = l.personId ?? byTeacher.get(l.teacherId)
+      if (id) m[id] = (m[id] ?? 0) + 1
+    }
     return m
-  }, [pending])
+  }, [pending, people])
   const shown = people.filter(p => showLeft || p.status !== 'left')
   const teacherPeople = shown.filter(p => p.kind === 'teacher').sort(byName)
   const others = shown.filter(p => p.kind !== 'teacher').sort(byName)
@@ -103,7 +109,7 @@ export default function PeopleTab({ people, register, roles, pending, onOpen, on
   }
 
   const card = p => {
-    const n = p.teacherId ? pendingByTeacher[p.teacherId] ?? 0 : 0
+    const n = pendingByPerson[p.id] ?? 0
     const line = [p.designation, p.kind === 'teacher' ? null : p.detail].filter(Boolean).join(' · ')
     const role = p.roleId ? roleName.get(p.roleId) ?? p.roleId : null
     return (

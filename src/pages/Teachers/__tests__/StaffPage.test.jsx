@@ -308,6 +308,31 @@ describe('Staff page — Leave', () => {
     await waitFor(() => expect(mockStore.decideTeacherLeave).toHaveBeenCalledWith('l1', true))
   })
 
+  it("names a non-teacher's request from the register", async () => {
+    mockStore.loadPendingTeacherLeaves.mockResolvedValue({ ok: true, leaves: [
+      { id: 'l2', personId: 'acct', teacherId: null, fromDate: '2026-12-01', toDate: '2026-12-01', reason: 'Bank work', status: 'pending', appliedAt: new Date().toISOString() },
+    ] })
+    renderPage()
+    fireEvent.click(tab('Leave'))
+    const item = (await screen.findByText('Bank work')).closest('li')
+    expect(within(item).getByText('Shreepad Kulkarni')).toBeInTheDocument()
+    expect(within(item).getByText(/Reports to nobody: yours to decide/)).toBeInTheDocument()
+  })
+
+  // Pranjali reports to Vishal: his to decide, and superadmin can still override.
+  it('says whose decision it waits on, and flags one waiting too long', async () => {
+    mockStore.loadPendingTeacherLeaves.mockResolvedValue({ ok: true, leaves: [
+      { id: 'l3', personId: 'pk', teacherId: 't2', fromDate: '2026-12-05', toDate: '2026-12-05', reason: 'Exam duty', status: 'pending',
+        appliedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString() },
+    ] })
+    renderPage()
+    fireEvent.click(tab('Leave'))
+    const item = (await screen.findByText('Exam duty')).closest('li')
+    expect(within(item).getByText(/Waiting on Vishal Bangar · 4 days/)).toBeInTheDocument()
+    expect(within(item).getByText(/Waiting too long/)).toBeInTheDocument()
+    expect(within(item).getByRole('button', { name: /Approve/ })).toBeInTheDocument()
+  })
+
   it('says when nothing is waiting', async () => {
     renderPage()
     fireEvent.click(tab('Leave'))
@@ -410,5 +435,18 @@ describe('Staff page — a person', () => {
     await openPerson('Shreepad Kulkarni')
     await waitFor(() => expect(mockStore.loadStaffMonth).toHaveBeenCalled())
     expect(mockStore.loadStaffMonth.mock.calls[0][0].members).toEqual([{ branch: 'APJ', empCode: 'EMP9' }])
+    expect(mockStore.loadStaffMonth.mock.calls[0][0].personId).toBe('acct')
+  })
+
+  // Any staff member can apply since 2026-12-21; superadmin decides from their page too.
+  it("decides a non-teacher's leave from their page", async () => {
+    mockStore.loadStaffMonth.mockResolvedValue({ ok: true, attendance: [], pulls: [], leaves: [
+      { id: 'l7', personId: 'acct', teacherId: null, fromDate: '2026-12-03', toDate: '2026-12-03', reason: 'Bank work', status: 'pending' },
+    ] })
+    mockStore.decideTeacherLeave.mockResolvedValue({ ok: true })
+    await openPerson('Shreepad Kulkarni')
+    const item = await screen.findByTestId('leave-l7')
+    fireEvent.click(within(item).getByRole('button', { name: 'Approve' }))
+    await waitFor(() => expect(mockStore.decideTeacherLeave).toHaveBeenCalledWith('l7', true))
   })
 })

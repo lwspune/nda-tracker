@@ -114,7 +114,7 @@ export default function StaffHome({ today }) {
               )}
               {tab === 'org' && <OrgChartTab people={people} onChanged={reload} />}
               {tab === 'roles' && <RolesTab roles={roles} people={people} onChanged={reload} />}
-              {tab === 'leave' && <LeaveTab pending={pending} onChanged={reload} />}
+              {tab === 'leave' && <LeaveTab pending={pending} people={register?.people ?? []} onChanged={reload} />}
             </>
           )}
         {tab === 'feedback' && <TeacherFeedbackPage />}

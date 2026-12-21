@@ -47,9 +47,13 @@ const NAV = [
   // feedback (the Feedback page is a tab of it since 2026-12-21). Superadmin
   // only: the tables are private by RLS, so a plain admin would see an empty page.
   { id: 'teachers', icon: '🧑‍🏫', label: 'Staff', superadminOnly: true },
-  // The same page for a teacher, showing only themselves: their attendance,
-  // their leave requests (they apply here) and their own periods.
-  { id: 'myPage', icon: '🧑‍🏫', label: 'My Page', teacherOnly: true },
+  // The same page for any staff sign-in, showing only themselves: their
+  // attendance, their leave requests (they apply here) and, for a teacher,
+  // their own periods. Staff who do not teach have it too (2026-12-21).
+  { id: 'myPage', icon: '🧑‍🏫', label: 'My Page', staffOnly: true },
+  // Anyone with people reporting to them: decide direct reports' leave, see
+  // the whole team (2026-12-21).
+  { id: 'myTeam', icon: '👥', label: 'My Team', teamOnly: true },
 ]
 
 // Four links + More is what fits a 390px phone. Every page in one row (14 of
@@ -64,8 +68,9 @@ const BAR_BUTTON = `flex-1 min-w-0 flex flex-col items-center gap-0.5 px-1 py-2 
 // shows for them too.
 // isTeacher — false for staff who do not teach (an accountant, a manager): they
 // sign in on the teacher side with no teacher record and see ONLY the pages
-// their permissions open (PERMISSION_PAGES), nothing else.
-export default function Sidebar({ onLogout, grants = [], isTeacher = true }) {
+// their permissions open (PERMISSION_PAGES), plus My Page and My Team.
+// hasTeam — someone reports to them (my_staff_access teamSize > 0).
+export default function Sidebar({ onLogout, grants = [], isTeacher = true, hasTeam = false }) {
   const activePage    = useStore(s => s.activePage)
   const setActivePage = useStore(s => s.setActivePage)
   const exams         = useStore(s => s.exams)
@@ -81,7 +86,9 @@ export default function Sidebar({ onLogout, grants = [], isTeacher = true }) {
     .filter((v, i, arr) => arr.findIndex(x => x.lwsId === v.lwsId) === i && v.lwsId)
     .length
 
-  const staffOnlyPages = mode === 'teacher' && !isTeacher ? pagesOpenedBy(grants) : null
+  const staffOnlyPages = mode === 'teacher' && !isTeacher
+    ? new Set([...pagesOpenedBy(grants), 'myPage', 'myTeam'])
+    : null
   const visibleNav = NAV.filter(n =>
     !(staffOnlyPages && !staffOnlyPages.has(n.id)) &&
     !(mode !== 'admin' && n.adminOnly && !(n.permission && grants.includes(n.permission))) &&
@@ -90,6 +97,8 @@ export default function Sidebar({ onLogout, grants = [], isTeacher = true }) {
     !(n.superadminOnly && !isSuperadmin
       && !(mode === 'teacher' && n.permission && grants.includes(n.permission))) &&
     !(n.teacherOnly && !(mode === 'teacher' && isTeacher)) &&
+    !(n.staffOnly && mode !== 'teacher') &&
+    !(n.teamOnly && !(mode === 'teacher' && hasTeam)) &&
     !(n.hostelOnly && !(mode === 'teacher' && grants.includes('hostel')))
   )
   const quickNav = visibleNav.filter(n => n.mobile).slice(0, MOBILE_LINKS)

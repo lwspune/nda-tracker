@@ -22,6 +22,7 @@ import ItemStatsPage    from './pages/ItemStats'
 import TeacherFeedbackPage from './pages/TeacherFeedback'
 import FeesPage from './pages/Fees'
 import TeachersPage from './pages/Teachers'
+import MyTeamPage from './pages/Teachers/MyTeamPage'
 import LoginPage, { clearStudentSession } from './components/auth/LoginPage'
 import StudentView from './pages/Students/StudentView'
 import FocusedExamResult from './pages/Students/FocusedExamResult'
@@ -324,26 +325,16 @@ function firstOpenedPage(grants) {
 
 // Where a staff sign-in lands. Filing today's periods is the job a teacher opens
 // this for, so not the Dashboard. The /fees link lands fee collection staff on
-// Fees, and the /my-page link lands a teacher on their own page. Staff who do
-// not teach land on the first page their permissions open. Set once on mount so
-// later navigation sticks.
-function landingPage({ teaches, held }) {
+// Fees, and the /my-page link lands anyone on their own page. Staff who do not
+// teach land on the first page their permissions open, else My Team when people
+// report to them, else My Page (2026-12-21). Set once on mount so later
+// navigation sticks.
+function landingPage({ teaches, held, hasTeam }) {
   const base = import.meta.env.BASE_URL
   if (isFeesPath(window.location.pathname, base) && held.includes('fees')) return 'fees'
-  if (!teaches) return firstOpenedPage(held) ?? 'noPages'
   if (isMyPagePath(window.location.pathname, base)) return 'myPage'
+  if (!teaches) return firstOpenedPage(held) ?? (hasTeam ? 'myTeam' : 'myPage')
   return 'schoolAttendance'
-}
-
-function NoPagesYet({ name }) {
-  return (
-    <div className="card px-5 py-8 text-center max-w-lg mx-auto mt-10">
-      <div className="text-[15px] font-semibold text-ink mb-1">{name ? `Signed in as ${name}` : 'Signed in'}</div>
-      <p className="text-[13px] text-ink-3">
-        You have no pages yet. Ask the superadmin to give you a role on the Staff page.
-      </p>
-    </div>
-  )
 }
 
 // ── Teacher Portal ─────────────────────────────────────────────
@@ -383,6 +374,8 @@ export function TeacherPortal({ session, onLogout }) {
   // "Fee collection": the superadmin's Fees page, opened on their own students
   // (by their name). RLS (is_fee_staff) is the boundary.
   const feesAccess = grants.includes('fees')
+  // Someone reports to them: My Team (decide direct reports' leave, see the team).
+  const hasTeam = (staffAccess?.teamSize ?? 0) > 0
 
   useEffect(() => {
     async function loadAll() {
@@ -398,7 +391,7 @@ export function TeacherPortal({ session, onLogout }) {
       await loadExamsFromSupabase()
       await loadQuizzesFromSupabase()
       const teaches = Boolean(access ? access.teacherId : findTeacherByEmail(data?.timetableTeachers, email))
-      setActivePage(landingPage({ teaches, held }))
+      setActivePage(landingPage({ teaches, held, hasTeam: (access?.teamSize ?? 0) > 0 }))
       setLoaded(true)
     }
     loadAll()
@@ -414,6 +407,7 @@ export function TeacherPortal({ session, onLogout }) {
     // Their own attendance, leave and periods. Only themselves: the page resolves
     // the sign-in email, and RLS returns no other teacher's rows.
     myPage:     <TeachersPage email={session?.user?.email} />,
+    ...(hasTeam && { myTeam: <MyTeamPage /> }),
     students:   <StudentsPage />,
     attendance: <AttendancePage canFileLogs={attendanceLogsAccess} email={session?.user?.email} />,
     toppers:    <ToppersPage />,
@@ -425,13 +419,13 @@ export function TeacherPortal({ session, onLogout }) {
     ...(reportsAccess && { monthlyReports: <MonthlyReportsPage /> }),
     ...(feesAccess && { fees: <FeesPage staff={{ name: staffName }} /> }),
   }
-  // Staff who do not teach get only the pages their permissions open; with
-  // none, a page that says so instead of an empty app.
-  const opened = pagesOpenedBy(grants)
+  // Staff who do not teach get only the pages their permissions open, plus
+  // their own page and, with a team, My Team.
+  const opened = new Set([...pagesOpenedBy(grants), 'myPage', 'myTeam'])
   const shown = isTeacher ? pages : Object.fromEntries(Object.entries(pages).filter(([id]) => opened.has(id)))
   const fallback = isTeacher
     ? <DashboardPage />
-    : (shown[firstOpenedPage(grants)] ?? <NoPagesYet name={staffName} />)
+    : (shown[firstOpenedPage(grants)] ?? shown.myTeam ?? shown.myPage)
 
   if (!loaded) {
     return (
@@ -446,7 +440,7 @@ export function TeacherPortal({ session, onLogout }) {
       <div className="flex min-h-screen bg-bg">
         {/* Only a teacher with timetable access ever saves, so only they can go stale. */}
         {timetableAccess && <StaleDataBanner />}
-        <Sidebar onLogout={onLogout} grants={grants} isTeacher={isTeacher} />
+        <Sidebar onLogout={onLogout} grants={grants} isTeacher={isTeacher} hasTeam={hasTeam} />
         <div className="flex-1 min-w-0 flex flex-col min-h-screen md:ml-[228px] pt-[56px] md:pt-0 pb-[60px] md:pb-0">
           <main className="flex-1 p-4 md:p-8 md:pt-7">
             {shown[activePage] ?? fallback}

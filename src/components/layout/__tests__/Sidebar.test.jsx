@@ -211,9 +211,15 @@ describe('Sidebar — staff who do not teach', () => {
   it('shows an accountant only Fees', () => {
     renderAs('teacher', { grants: ['fees'], isTeacher: false })
     expect(screen.getAllByRole('button', { name: /fees/i }).length).toBeGreaterThan(0)
-    for (const page of [/Dashboard/, /Exams/, /Students/, /My Lectures/, /My Page/, /Timetable/]) {
+    for (const page of [/Dashboard/, /Exams/, /Students/, /My Lectures/, /Timetable/]) {
       expect(screen.queryAllByRole('button', { name: page })).toHaveLength(0)
     }
+  })
+
+  // Their own in/out times and leave (2026-12-21), whatever they hold.
+  it('shows them their own My Page', () => {
+    renderAs('teacher', { grants: [], isTeacher: false })
+    expect(screen.getAllByRole('button', { name: /My Page/ }).length).toBeGreaterThan(0)
   })
 
   it('shows a warden Hostel & Mess', () => {
@@ -251,5 +257,32 @@ describe('Sidebar — no separate Feedback entry', () => {
     state.activePage = 'dashboard'
     renderAs('admin')
     expect(screen.queryAllByRole('button', { name: /Feedback/ })).toHaveLength(0)
+  })
+})
+
+// My Team: anyone with at least one person reporting to them (2026-12-21),
+// teacher or not. Never on the admin side: superadmin has the Staff page.
+describe('Sidebar — My Team', () => {
+  beforeEach(() => { state.activePage = 'dashboard'; state.isSuperadmin = false })
+
+  it('shows it to a teacher with a team', () => {
+    renderAs('teacher', { hasTeam: true })
+    expect(screen.getAllByRole('button', { name: /My Team/ }).length).toBeGreaterThan(0)
+  })
+
+  it('shows it to a manager who does not teach', () => {
+    renderAs('teacher', { grants: [], isTeacher: false, hasTeam: true })
+    expect(screen.getAllByRole('button', { name: /My Team/ }).length).toBeGreaterThan(0)
+  })
+
+  it('hides it from someone with nobody reporting to them', () => {
+    renderAs('teacher', { hasTeam: false })
+    expect(screen.queryAllByRole('button', { name: /My Team/ })).toHaveLength(0)
+  })
+
+  it('never shows it on the admin side', () => {
+    state.isSuperadmin = true
+    renderAs('admin', { hasTeam: true })
+    expect(screen.queryAllByRole('button', { name: /My Team/ })).toHaveLength(0)
   })
 })

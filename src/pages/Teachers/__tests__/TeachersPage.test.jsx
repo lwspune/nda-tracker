@@ -21,6 +21,8 @@ const mockStore = {
   // The superadmin's list comes from the staff register (2026-12-21).
   loadStaffRegister: vi.fn(),
   loadStaffRoles: vi.fn(),
+  // What the database says the sign-in is (my_staff_access). Set per test.
+  staffAccess: null,
 }
 
 vi.mock('../../../store/useStore', () => ({
@@ -87,6 +89,7 @@ function renderAs(mode, props = {}) {
 beforeEach(() => {
   vi.clearAllMocks()
   mockStore.isSuperadmin = false
+  mockStore.staffAccess = null
   mockStore.timetables = TIMETABLES
   mockStore.timetableMappings = MAPPINGS
   mockStore.timetableTeachers = TEACHERS
@@ -335,7 +338,7 @@ describe('other staff', () => {
     expect(screen.getByText(/Marketing · APJ EMP17 · LWS Pune EMP36/)).toBeInTheDocument()
     expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({
       members: [{ branch: 'APJ', empCode: 'EMP17' }, { branch: 'LWS Pune', empCode: 'EMP36' }],
-      from: '2026-11-01', to: '2026-11-30',
+      personId: 'pm', from: '2026-11-01', to: '2026-11-30',
     })
   })
 
@@ -344,7 +347,7 @@ describe('other staff', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Asha Rao/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Asha Rao' })).toBeInTheDocument()
     expect(screen.getByText(/Marketing · LWS Pune EMP40/)).toBeInTheDocument()
-    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], from: '2026-11-01', to: '2026-11-30' })
+    expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], personId: 'pa', from: '2026-11-01', to: '2026-11-30' })
     const day = within(await screen.findByTestId('day-2026-11-30'))
     expect(day.getByText('9:58 AM')).toBeInTheDocument()
     expect(day.getByText('6:02 PM')).toBeInTheDocument()
@@ -433,5 +436,43 @@ describe('page layout', () => {
     await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
     expect(screen.getByRole('button', { name: /All staff/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Apply for leave/ })).not.toBeInTheDocument()
+  })
+})
+
+// Staff who do not teach have My Page too (2026-12-21): their own EIS in/out
+// times and their leave, with Apply for leave. No lectures.
+describe('My Page for staff who do not teach', () => {
+  const ASHA = { personId: 'pa', teacherId: null, name: 'Asha Rao', status: 'active', permissions: [],
+    directReports: 0, teamSize: 0, members: [{ branch: 'LWS Pune', empCode: 'EMP40' }] }
+
+  it('shows their own month under their EIS code, with their leave', async () => {
+    mockStore.staffAccess = ASHA
+    renderAs('teacher', { email: 'asha@lws.in' })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Asha Rao' })).toBeInTheDocument()
+    await waitFor(() => expect(mockStore.loadStaffMonth).toHaveBeenCalledWith({
+      members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], personId: 'pa', from: '2026-11-01', to: '2026-11-30',
+    }))
+    expect(screen.queryByText(/not linked to a teacher record/i)).not.toBeInTheDocument()
+    expect(mockStore.loadTeacherMonth).not.toHaveBeenCalled()
+  })
+
+  it('lets them apply for leave and reads the month again', async () => {
+    mockStore.staffAccess = ASHA
+    renderAs('teacher', { email: 'asha@lws.in' })
+    fireEvent.click(await screen.findByRole('button', { name: /Apply for leave/ }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/First day/), { target: { value: '2026-12-07' } })
+    fireEvent.change(within(dialog).getByLabelText(/Last day/), { target: { value: '2026-12-07' } })
+    fireEvent.change(within(dialog).getByLabelText(/Reason/), { target: { value: 'Bank work' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /Send request/ }))
+    await waitFor(() => expect(mockStore.applyTeacherLeave)
+      .toHaveBeenCalledWith({ fromDate: '2026-12-07', toDate: '2026-12-07', reason: 'Bank work' }))
+    await waitFor(() => expect(mockStore.loadStaffMonth).toHaveBeenCalledTimes(2))
+  })
+
+  it('still shows their leave when they have no EIS code', async () => {
+    mockStore.staffAccess = { ...ASHA, members: [] }
+    renderAs('teacher', { email: 'asha@lws.in' })
+    await waitFor(() => expect(mockStore.loadStaffMonth).toHaveBeenCalledWith(expect.objectContaining({ members: [], personId: 'pa' })))
   })
 })

@@ -135,7 +135,10 @@ export default function PersonView({ person, people, staff, roles, loginEmails, 
         {person.kind === 'teacher' && <TeacherRecordCard teacher={teacher} loginEmails={loginEmails} />}
         {teacher && <LecturesSection teacher={teacher} today={today} />}
         {teacher && <AttendanceSection teacher={teacher} today={today} canDecide />}
-        {!teacher && group && <AttendanceSection staff={group} today={today} />}
+        {/* Anyone who is not a teacher: their EIS days (if any) and their leave. */}
+        {!teacher && (
+          <AttendanceSection staff={{ members: rows.map(r => ({ branch: r.branch, empCode: r.empCode })), personId: person.id }} today={today} canDecide />
+        )}
       </div>
     </div>
   )

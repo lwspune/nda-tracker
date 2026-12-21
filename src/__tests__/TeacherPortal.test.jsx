@@ -31,7 +31,9 @@ const asTeacher = (...permissions) => {
 vi.mock('../pages/MonthlyReports', () => ({ default: () => <div data-testid="monthly-reports" /> }))
 vi.mock('../pages/Dashboard', () => ({ default: () => <div data-testid="dashboard" /> }))
 vi.mock('../components/layout/Sidebar', () => ({
-  default: ({ grants = [], isTeacher }) => <div data-testid="sidebar" data-teacher={String(!!isTeacher)}>{grants.join(',')}</div>,
+  default: ({ grants = [], isTeacher, hasTeam }) => (
+    <div data-testid="sidebar" data-teacher={String(!!isTeacher)} data-team={String(!!hasTeam)}>{grants.join(',')}</div>
+  ),
 }))
 vi.mock('../components/layout/StaleDataBanner', () => ({ default: () => null }))
 vi.mock('../pages/Exams', () => ({
@@ -41,6 +43,7 @@ vi.mock('../components/upload/UploadModal', () => ({ default: () => <div data-te
 vi.mock('../pages/Fees', () => ({
   default: ({ staff }) => <div data-testid="fees" data-staff={staff?.name ?? ''} />,
 }))
+vi.mock('../pages/Teachers/MyTeamPage', () => ({ default: () => <div data-testid="my-team" /> }))
 vi.mock('../pages/Teachers', () => ({
   default: ({ email }) => <div data-testid="teachers-page" data-email={email ?? ''} />,
 }))
@@ -219,12 +222,23 @@ describe('TeacherPortal — a staff sign-in with no teacher record', () => {
     expect(state.setActivePage).toHaveBeenCalledWith('fees')
   })
 
-  it('says so when they hold nothing yet', async () => {
+  // Their own in/out times and leave are always theirs (2026-12-21).
+  it('lands on their own My Page when they hold nothing yet', async () => {
     accountant()
     state.activePage = 'dashboard'
     render(<TeacherPortal session={ACCT} onLogout={vi.fn()} />)
-    expect(await screen.findByText(/no pages yet/i)).toBeInTheDocument()
+    expect(await screen.findByTestId('teachers-page')).toHaveAttribute('data-email', 'accounts@lwspune.com')
     expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument()
+    expect(state.setActivePage).toHaveBeenCalledWith('myPage')
+  })
+
+  it('lands a manager with a team on My Team', async () => {
+    accountant()
+    state.staffAccess = { ...state.staffAccess, directReports: 1, teamSize: 3 }
+    render(<TeacherPortal session={ACCT} onLogout={vi.fn()} />)
+    await screen.findByTestId('sidebar')
+    expect(state.setActivePage).toHaveBeenCalledWith('myTeam')
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-team', 'true')
   })
 
   // The database could not answer: a teacher still sees their teacher pages,
@@ -253,5 +267,25 @@ describe('OnlineAdminPortal — the /my-page link', () => {
   it('leaves the page alone from the plain link', () => {
     render(<OnlineAdminPortal session={SESSION} onLogout={vi.fn()} />)
     expect(state.setActivePage).not.toHaveBeenCalled()
+  })
+})
+
+describe('TeacherPortal — My Team', () => {
+  it('opens My Team for a teacher with people reporting to them', async () => {
+    asTeacher()
+    state.staffAccess = { ...state.staffAccess, directReports: 2, teamSize: 2 }
+    state.activePage = 'myTeam'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('my-team')).toBeInTheDocument()
+  })
+
+  // Not in the map without a team, so a stale activePage falls back.
+  it('never mounts it for someone with no team', async () => {
+    asTeacher()
+    state.activePage = 'myTeam'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
+    expect(screen.queryByTestId('my-team')).not.toBeInTheDocument()
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-team', 'false')
   })
 })

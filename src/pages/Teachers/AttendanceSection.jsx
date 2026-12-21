@@ -31,11 +31,12 @@ const range = l => (l.fromDate === l.toDate ? fmtDate(l.fromDate) : `${fmtDate(l
 // Daily attendance: one row per day of the month, newest first. In and out come
 // from EIS (the pull); leave from teacher_leaves. A day reads "No punch" only
 // once a pull has covered it — before that it is "Not pulled yet".
-// Either a teacher, or a staff member (a staffGroups.js group: one person,
-// every branch + code they hold; no leave, and only branch-wide holidays,
-// since staff have no batches).
+// Either a teacher, or a staff member: { members: [{ branch, empCode }],
+// personId } — one person, every branch + code they hold (none is fine), and
+// their leave by personId (any staff member can apply since 2026-12-21). Staff
+// get only branch-wide holidays, since they have no batches.
 // "APJ|EMP16,LWS Pune|EMP32" → [{ branch, empCode }]. Branch names hold no | or ,.
-const staffMembersOf = key => key.split(',').map(p => {
+const staffMembersOf = key => (key ? key.split(',') : []).map(p => {
   const [branch, empCode] = p.split('|')
   return { branch, empCode }
 })
@@ -60,28 +61,30 @@ export default function AttendanceSection({ teacher = null, staff = null, today,
   const [actionError, setActionError] = useState(null)
 
   const teacherId   = teacher?.id
+  const isStaff = Boolean(staff)
+  const personId = staff?.personId ?? null
   // A string, so the effects re-run only when the person changes.
-  const staffKey = staff ? staff.members.map(m => `${m.branch}|${m.empCode}`).join(',') : ''
+  const staffKey = staff ? (staff.members ?? []).map(m => `${m.branch}|${m.empCode}`).join(',') : ''
 
   useEffect(() => {
     let cancelled = false
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setData(null)
     const range = { from: `${month}-01`, to: lastDay(month) }
-    const read = staffKey
-      ? loadStaffMonth({ members: staffMembersOf(staffKey), ...range })
+    const read = isStaff
+      ? loadStaffMonth({ members: staffMembersOf(staffKey), personId, ...range })
       : loadMonth({ teacherId, ...range })
     read.then(r => { if (!cancelled) setData(r) })
     return () => { cancelled = true }
-  }, [loadMonth, loadStaffMonth, teacherId, staffKey, month, reloadKey, reloadSignal])
+  }, [loadMonth, loadStaffMonth, isStaff, teacherId, staffKey, personId, month, reloadKey, reloadSignal])
 
   const reload = useCallback(() => setReloadKey(k => k + 1), [])
 
   const branchBatches = useMemo(
-    () => (staffKey
+    () => (isStaff
       ? Object.fromEntries(staffMembersOf(staffKey).map(m => [m.branch, []]))
       : teacherBranchBatches({ teacherId, timetables, mappings })),
-    [staffKey, teacherId, timetables, mappings]
+    [isStaff, staffKey, teacherId, timetables, mappings]
   )
   const rows = useMemo(() => (data?.ok ? buildTeacherMonth({
     month, today,
