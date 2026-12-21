@@ -61,12 +61,29 @@ export const createStaffRegisterSlice = (set, get) => ({
           name: data.name ?? null,
           status: data.status ?? null,
           permissions: (data.permissions ?? []).filter(k => KNOWN.has(k)),
+          // Their team (2026-12-21): who reports to them, how many are below
+          // them in all, and their own EIS codes (own in/out on My Page).
+          directReports: Number(data.directReports ?? 0),
+          teamSize: Number(data.teamSize ?? 0),
+          members: Array.isArray(data.members) ? data.members : [],
         }
       }
     }
     set({ staffAccess: access })
     setStaffGrants(access?.permissions ?? [])
     return access
+  },
+
+  // The people below the signed-in staff member (my_team): the My Team page.
+  // Session-only, never persisted.
+  async loadMyTeam() {
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+    const { data, error } = await supabase.rpc('my_team')
+    if (error) {
+      console.error('[staffRegister] my_team failed:', error)
+      return { ok: false, error: `Could not load your team: ${error.message}` }
+    }
+    return { ok: true, people: Array.isArray(data) ? data : [] }
   },
 
   async loadStaffRoles() {

@@ -91,6 +91,16 @@ describe('loadPendingTeacherLeaves', () => {
     expect(b.eq).toHaveBeenCalledWith('status', 'pending')
     expect(b.order).toHaveBeenCalledWith('applied_at', { ascending: true })
   })
+
+  it('carries the person a request belongs to, teacher or not', async () => {
+    session()
+    supabase.from.mockReturnValue(builder({ data: [
+      { id: 'l1', person_id: 'p1', teacher_id: 't1', from_date: '2026-12-10', to_date: '2026-12-10', reason: 'x', status: 'pending' },
+      { id: 'l2', person_id: 'p2', teacher_id: null, from_date: '2026-12-11', to_date: '2026-12-11', reason: 'y', status: 'pending' },
+    ] }))
+    const r = await slice.loadPendingTeacherLeaves()
+    expect(r.leaves.map(l => [l.personId, l.teacherId])).toEqual([['p1', 't1'], ['p2', null]])
+  })
 })
 
 describe('leave actions go through the database functions', () => {
@@ -217,6 +227,34 @@ describe('loadStaffMonth', () => {
     supabase.from.mockImplementation(t => (t === 'staff_attendance_pulls' ? builder({ error: { message: 'boom' } }) : builder()))
     const r = await slice.loadStaffMonth({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], from: '2026-12-01', to: '2026-12-31' })
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/boom/) })
+  })
+
+  it('reads the person\'s leave when given their person id', async () => {
+    session()
+    const leaves = builder({ data: [{ id: 'l9', person_id: 'p7', teacher_id: null, from_date: '2026-12-20', to_date: '2026-12-21', reason: 'Wedding', status: 'pending', applied_at: 'x' }] })
+    supabase.from.mockImplementation(t => (t === 'teacher_leaves' ? leaves : builder()))
+    const r = await slice.loadStaffMonth({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], personId: 'p7', from: '2026-12-01', to: '2026-12-31' })
+    expect(r.ok).toBe(true)
+    expect(r.leaves).toEqual([expect.objectContaining({ id: 'l9', personId: 'p7', fromDate: '2026-12-20', status: 'pending' })])
+    expect(leaves.eq).toHaveBeenCalledWith('person_id', 'p7')
+    expect(leaves.gte).toHaveBeenCalledWith('to_date', '2026-12-01')
+  })
+
+  it('reads leave alone for a person with no EIS code', async () => {
+    session()
+    supabase.from.mockImplementation(t => builder({ data: t === 'teacher_leaves'
+      ? [{ id: 'l9', person_id: 'p7', from_date: '2026-12-20', to_date: '2026-12-20', reason: 'x', status: 'approved' }] : [] }))
+    const r = await slice.loadStaffMonth({ members: [], personId: 'p7', from: '2026-12-01', to: '2026-12-31' })
+    expect(r).toMatchObject({ ok: true, attendance: [], pulls: [] })
+    expect(r.leaves).toHaveLength(1)
+    expect(supabase.from).not.toHaveBeenCalledWith('staff_attendance')
+  })
+
+  it('reports a failed leave read instead of an empty list', async () => {
+    session()
+    supabase.from.mockImplementation(t => (t === 'teacher_leaves' ? builder({ error: { message: 'nope' } }) : builder()))
+    const r = await slice.loadStaffMonth({ members: [{ branch: 'LWS Pune', empCode: 'EMP40' }], personId: 'p7', from: '2026-12-01', to: '2026-12-31' })
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/nope/) })
   })
 
   it('refuses without a branch and code for every member', async () => {

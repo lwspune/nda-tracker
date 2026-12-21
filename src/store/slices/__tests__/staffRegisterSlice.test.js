@@ -114,7 +114,8 @@ describe('loadStaffAccess', () => {
 
   it('keeps what my_staff_access returned and hands the grants to persist', async () => {
     session()
-    const access = { personId: 'p1', teacherId: 't1', name: 'Asha Bade Mam', status: 'active', permissions: ['results', 'timetable'] }
+    const access = { personId: 'p1', teacherId: 't1', name: 'Asha Bade Mam', status: 'active', permissions: ['results', 'timetable'],
+      directReports: 2, teamSize: 3, members: [{ branch: 'APJ', empCode: 'EMP5' }] }
     supabase.rpc.mockResolvedValue({ data: access, error: null })
     const { get, s } = storeWith()
 
@@ -122,6 +123,14 @@ describe('loadStaffAccess', () => {
     expect(supabase.rpc).toHaveBeenCalledWith('my_staff_access')
     expect(get().staffAccess).toEqual(access)
     expect(setStaffGrants).toHaveBeenLastCalledWith(['results', 'timetable'])
+  })
+
+  // An older database (or a field it left out) means no team and no EIS code.
+  it('reads a missing team or code as none', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: { personId: 'p1', teacherId: null, name: 'X', status: 'active', permissions: [] }, error: null })
+    const { s } = storeWith()
+    expect(await s.loadStaffAccess()).toMatchObject({ directReports: 0, teamSize: 0, members: [] })
   })
 
   // Someone not in the register (or a read that failed) holds nothing.
@@ -222,6 +231,38 @@ describe('addTeacher', () => {
     const add = vi.fn(() => null)
     const r = await storeWith(add).addTeacher({ name: '   ' })
     expect(r).toEqual({ ok: false, error: 'Give the teacher a name.' })
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('loadMyTeam', () => {
+  it('returns the people below the signed-in staff member', async () => {
+    session()
+    const team = [
+      { id: 'p2', name: 'Navneet Sir', designation: null, teacherId: 't2', reportsTo: 'p1', direct: true, members: [] },
+      { id: 'p3', name: 'Probe Clerk', designation: 'Clerk', teacherId: null, reportsTo: 'p2', direct: false, members: [{ branch: 'APJ', empCode: 'EMP9' }] },
+    ]
+    supabase.rpc.mockResolvedValue({ data: team, error: null })
+    expect(await slice.loadMyTeam()).toEqual({ ok: true, people: team })
+    expect(supabase.rpc).toHaveBeenCalledWith('my_team')
+  })
+
+  it('reads no answer as an empty team', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await slice.loadMyTeam()).toEqual({ ok: true, people: [] })
+  })
+
+  it('reports a failed read', async () => {
+    session()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    supabase.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } })
+    expect(await slice.loadMyTeam()).toEqual({ ok: false, error: expect.stringMatching(/boom/) })
+  })
+
+  it('refuses without a session', async () => {
+    session(false)
+    expect((await slice.loadMyTeam()).ok).toBe(false)
     expect(supabase.rpc).not.toHaveBeenCalled()
   })
 })
