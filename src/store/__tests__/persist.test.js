@@ -276,15 +276,16 @@ describe('saveToSupabase — optimistic concurrency guard', () => {
 })
 
 // ── Teacher saves: the timetable-only path ───────────────────────────────────
-// Teachers can never write the whole blob (RLS denies it). A teacher whose
-// record carries timetableAccess saves through the save_timetable database
+// Teachers can never write the whole blob (RLS denies it). A teacher the
+// database says holds 'timetable' (my_staff_access, handed to persist through
+// setStaffGrants) saves through the save_timetable database
 // function instead, sending ONLY the timetable keys — the function is the
 // boundary; this is just the client choosing what to send.
 describe('saveToSupabase — teacher with timetable access', () => {
   beforeEach(() => vi.clearAllMocks())
 
   const ASHA = 'asha@lwspune.com'
-  const TEACHERS = [{ id: 't1', name: 'Asha Bade Mam', email: ASHA, timetableAccess: true }]
+  const TEACHERS = [{ id: 't1', name: 'Asha Bade Mam', email: ASHA }]
   const STATE = {
     timetableTeachers: TEACHERS,
     timetables: [{ id: 'tt1', timeSlots: [], grid: {} }],
@@ -300,8 +301,9 @@ describe('saveToSupabase — teacher with timetable access', () => {
     })
   }
 
-  async function loaded() {
+  async function loaded(grants = ['timetable']) {
     const { persist, sb } = await freshPersist()
+    persist.setStaffGrants(grants)
     sb.from.mockReturnValue({
       select: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({
@@ -387,13 +389,24 @@ describe('saveToSupabase — teacher with timetable access', () => {
   })
 
   it('writes nothing for a teacher without the permission', async () => {
-    const { persist, sb } = await loaded()
-    teacherSession(sb, 'someone.else@lwspune.com')
+    const { persist, sb } = await loaded(['fees'])
+    teacherSession(sb)
 
     await persist.saveToSupabase(STATE)
 
     expect(sb.rpc).not.toHaveBeenCalled()
     expect(sb.from).not.toHaveBeenCalled()
+  })
+
+  // A flag left on the teacher record (the old switch) opens nothing: only the
+  // database's answer does.
+  it('ignores an old timetableAccess flag on the teacher record', async () => {
+    const { persist, sb } = await loaded([])
+    teacherSession(sb)
+
+    await persist.saveToSupabase({ ...STATE, timetableTeachers: [{ ...TEACHERS[0], timetableAccess: true }] })
+
+    expect(sb.rpc).not.toHaveBeenCalled()
   })
 
   it('never routes an admin through the function', async () => {

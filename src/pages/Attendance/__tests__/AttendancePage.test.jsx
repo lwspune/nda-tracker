@@ -232,7 +232,7 @@ describe('AttendancePage — class metrics skip days off', () => {
   })
 })
 
-// Settings → Teachers → "Lecture log & homework" (attendanceLogsAccess). The
+// The "Lecture log & homework" permission (attendanceLogs, Staff page). The
 // teacher portal passes it in as canFileLogs. Capture only: every send endpoint
 // 403s a teacher, so the parent-message buttons are not shown at all.
 describe('AttendancePage — teacher with the lecture log & homework permission', () => {

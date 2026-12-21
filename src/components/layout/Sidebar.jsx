@@ -2,6 +2,7 @@ import { useState } from 'react'
 import useStore from '../../store/useStore'
 import { APP_NAME, APP_SUB } from '../../config'
 import { useMode } from '../../context/ModeContext'
+import { pagesOpenedBy } from '../../lib/staffPermissions'
 
 const NAV = [
   // Teachers land here (see TeacherPortal); the /school-attendance link is the
@@ -11,7 +12,7 @@ const NAV = [
   // `mobile` marks the candidates for the phone's bottom bar, in order; the bar
   // keeps the first MOBILE_LINKS that are visible and puts the rest behind More.
   { id: 'schoolAttendance', icon: '✍', label: 'My Lectures', teacherOnly: true, mobile: true },
-  // Only for staff flagged with hostelAccess in Settings → Teachers.
+  // Only for staff holding the 'hostel' permission (a role or extra on the Staff page).
   { id: 'hostelAttendance', icon: '🏠', label: 'Hostel & Mess', hostelOnly: true, mobile: true },
   { id: 'dashboard', icon: '📊', label: 'Dashboard', mobile: true },
   { id: 'exams',     icon: '📝', label: 'Exams', mobile: true },
@@ -35,12 +36,12 @@ const NAV = [
   // Faculty + content-team instrumentation: what the answer sheets say about
   // each bank question. Admin-only — a student can act on none of it.
   { id: 'itemStats',      icon: '🔬', label: 'Question Stats', adminOnly: true },
-  // Admin-only, unless the teacher holds the "reports" permission (Settings →
-  // Teachers). TeacherPortal mounts the page on the same permission.
+  // Admin-only, unless the staff member holds the "reports" permission (Staff
+  // page). TeacherPortal mounts the page on the same permission.
   { id: 'monthlyReports', icon: '📨', label: 'Monthly Reports', adminOnly: true, permission: 'reports' },
   { id: 'settings',       icon: '⚙', label: 'Settings', adminOnly: true },
   { id: 'teacherFeedback', icon: '🗣', label: 'Feedback', superadminOnly: true },
-  // Fee reminders and the call list. Superadmin, plus teachers who hold the
+  // Fee reminders and the call list. Superadmin, plus staff who hold the
   // "Fee collection" permission; RLS on every fee table is the real boundary.
   { id: 'fees',            icon: '₹', label: 'Fees', superadminOnly: true, permission: 'fees' },
   // Every teacher's attendance (from EIS), leave and lectures. Superadmin only:
@@ -58,9 +59,13 @@ const MOBILE_LINKS = 4
 const BAR_BUTTON = `flex-1 min-w-0 flex flex-col items-center gap-0.5 px-1 py-2 rounded-lg transition-all
   min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300`
 
-// grants — the STAFF_PERMISSIONS keys the signed-in teacher holds. An adminOnly
-// page that names one of them in `permission` shows for that teacher too.
-export default function Sidebar({ onLogout, hostelAccess = false, grants = [] }) {
+// grants — the STAFF_PERMISSIONS keys the signed-in staff member holds (from
+// my_staff_access). An adminOnly page that names one of them in `permission`
+// shows for them too.
+// isTeacher — false for staff who do not teach (an accountant, a manager): they
+// sign in on the teacher side with no teacher record and see ONLY the pages
+// their permissions open (PERMISSION_PAGES), nothing else.
+export default function Sidebar({ onLogout, grants = [], isTeacher = true }) {
   const activePage    = useStore(s => s.activePage)
   const setActivePage = useStore(s => s.setActivePage)
   const exams         = useStore(s => s.exams)
@@ -76,14 +81,16 @@ export default function Sidebar({ onLogout, hostelAccess = false, grants = [] })
     .filter((v, i, arr) => arr.findIndex(x => x.lwsId === v.lwsId) === i && v.lwsId)
     .length
 
+  const staffOnlyPages = mode === 'teacher' && !isTeacher ? pagesOpenedBy(grants) : null
   const visibleNav = NAV.filter(n =>
+    !(staffOnlyPages && !staffOnlyPages.has(n.id)) &&
     !(mode !== 'admin' && n.adminOnly && !(n.permission && grants.includes(n.permission))) &&
     // A permission opens a superadmin page to a TEACHER only: the shared admin
     // login carries no teacher record, and so no permission.
     !(n.superadminOnly && !isSuperadmin
       && !(mode === 'teacher' && n.permission && grants.includes(n.permission))) &&
-    !(n.teacherOnly && mode !== 'teacher') &&
-    !(n.hostelOnly && !hostelAccess)
+    !(n.teacherOnly && !(mode === 'teacher' && isTeacher)) &&
+    !(n.hostelOnly && !(mode === 'teacher' && grants.includes('hostel')))
   )
   const quickNav = visibleNav.filter(n => n.mobile).slice(0, MOBILE_LINKS)
   const onMorePage = !quickNav.some(n => n.id === activePage)

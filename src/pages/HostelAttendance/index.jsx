@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import useStore from '../../store/useStore'
 import { supabase } from '../../lib/supabase'
-import { hasHostelAccess, findTeacherByEmail } from '../../lib/teacherDay'
+import { hasPermission } from '../../lib/staffPermissions'
 import { buildBoarderRoster } from '../../lib/hostelRoster'
 import { resolveOnLeave, CHECKPOINT_LABEL } from '../../lib/analytics/chain'
 import { buildOpenLeaveList, STALE_LEAVE_DAYS } from '../../lib/hostelLeave'
@@ -20,9 +20,11 @@ import { ModalShell } from '../../components/ui'
 // (checkpoint_absences / checkpoint_confirmations). Only student_attendance is
 // ISO, and this page never reads it.
 //
-// Access is the `hostelAccess` flag on the teacher record, toggled in
-// Settings → Teachers. Reusing role='teacher' rather than minting a new auth
-// role is deliberate — see lib/teacherDay.js hasHostelAccess.
+// Access is the 'hostel' permission (a role or an extra on the Staff page), read
+// from staffAccess (my_staff_access). Wardens who do not teach sign in with their
+// own staff login, still role='teacher': a new auth role would inherit admin
+// defaults at every gate written as "is this a teacher?". This is a VISIBILITY
+// gate: capture-table RLS is `authenticated` (GUARDRAILS).
 
 // The tap cycle and the "away" set come from lib/hostelStatus — shared with the
 // admin board, because both screens write the same checkpoint_absences rows.
@@ -57,7 +59,7 @@ function dayBoundsIso(dmy) {
 
 export default function HostelAttendancePage({ email, initialDate, onLogout }) {
   const studentProfiles = useStore(s => s.studentProfiles)
-  const teachers        = useStore(s => s.timetableTeachers)
+  const staffAccess     = useStore(s => s.staffAccess)
   const setExceptions   = useStore(s => s.setCheckpointExceptions)
   const getExceptions   = useStore(s => s.getCheckpointExceptionsForDate)
   const confirmRoll     = useStore(s => s.confirmRoll)
@@ -81,8 +83,7 @@ export default function HostelAttendancePage({ email, initialDate, onLogout }) {
   const [saving, setSaving]         = useState(false)
   const [banner, setBanner]         = useState(null)
 
-  const staff     = useMemo(() => findTeacherByEmail(teachers, email), [teachers, email])
-  const allowed   = useMemo(() => hasHostelAccess(teachers, email), [teachers, email])
+  const allowed   = hasPermission(staffAccess, 'hostel')
   const roster    = useMemo(() => buildBoarderRoster(studentProfiles), [studentProfiles])
   const isRoll    = ROLL_CHECKPOINTS.includes(checkpoint)
 
@@ -246,7 +247,7 @@ export default function HostelAttendancePage({ email, initialDate, onLogout }) {
 
   const identity = (
     <div className="text-[12px] text-ink-3 mt-0.5">
-      Signed in as <span className="font-semibold text-ink-2">{staff?.name || email || 'unknown'}</span>
+      Signed in as <span className="font-semibold text-ink-2">{staffAccess?.name || email || 'unknown'}</span>
       {' · '}
       {/* Unconditional: on a shared device this is what keeps created_by honest. */}
       <button
@@ -267,9 +268,9 @@ export default function HostelAttendancePage({ email, initialDate, onLogout }) {
         <div className="card px-5 py-6 text-center mt-4">
           <div className="text-[15px] font-semibold text-ink mb-1">No access</div>
           <p className="text-[13px] text-ink-3">
-            You <strong>don't have access</strong> to hostel &amp; mess attendance. Ask the office to
-            enable it for <span className="font-mono">{email || 'your account'}</span> under
-            Settings → Teachers.
+            You <strong>don't have access</strong> to hostel &amp; mess attendance. Ask the superadmin
+            to give it to <span className="font-mono">{email || 'your account'}</span> on the
+            Staff page.
           </p>
         </div>
       </div>

@@ -1,9 +1,15 @@
 import { supabase } from '../../lib/supabase'
 import { getSession } from './session'
+import { setStaffGrants } from '../persist'
+import { STAFF_PERMISSIONS } from '../../lib/staffPermissions'
 
-// The staff register (Settings → Staff): who works here and who each person
-// reports to. Supabase only and stateless, like teacherAttendanceSlice: every
-// call returns what it read, nothing is kept in the store or persisted.
+const KNOWN = new Set(STAFF_PERMISSIONS.map(p => p.key))
+
+// The staff register (the Staff page): who works here, who each person reports
+// to, and what each may do (a role + extras). Supabase only. The register
+// calls are stateless, like teacherAttendanceSlice: each returns what it read.
+// The one thing kept in the store is staffAccess, the signed-in person's own
+// access (session-only, never persisted).
 //
 // staff_people is superadmin-only by RLS and written only through
 // staff_person_add / staff_person_update; the reporting-line rules (no loops,
@@ -16,6 +22,9 @@ const toPerson = r => ({
   teacherId: r.teacher_id ?? null,
   reportsTo: r.reports_to ?? null,
   status: r.status,
+  roleId: r.role_id ?? null,
+  extraPermissions: r.extra_permissions ?? [],
+  loginEmail: r.login_email ?? null,
 })
 const toStaff = r => ({ branch: r.branch, empCode: r.emp_code, name: r.name, role: r.role ?? '', personId: r.person_id ?? null })
 
@@ -36,11 +45,59 @@ async function call(fn, args) {
   return { ok: true, data }
 }
 
-export const createStaffRegisterSlice = (_set, _get) => ({
+export const createStaffRegisterSlice = (set, _get) => ({
+  // What the signed-in staff member may do, as the database says (my_staff_access).
+  // Nothing when they are not in the register or the read fails: the database
+  // checks every permission again, so holding nothing is always the safe answer.
+  async loadStaffAccess() {
+    let access = null
+    if (await getSession()) {
+      const { data, error } = await supabase.rpc('my_staff_access')
+      if (error) console.error('[staffRegister] my_staff_access failed:', error)
+      else if (data) {
+        access = {
+          personId: data.personId ?? null,
+          teacherId: data.teacherId ?? null,
+          name: data.name ?? null,
+          status: data.status ?? null,
+          permissions: (data.permissions ?? []).filter(k => KNOWN.has(k)),
+        }
+      }
+    }
+    set({ staffAccess: access })
+    setStaffGrants(access?.permissions ?? [])
+    return access
+  },
+
+  async loadStaffRoles() {
+    if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
+    const { data, error } = await supabase.from('staff_roles').select('id, name, permissions').order('name')
+    if (error) {
+      console.error('[staffRegister] loadStaffRoles failed:', error)
+      return { ok: false, error: `Could not load the roles: ${error.message}` }
+    }
+    return { ok: true, roles: (data ?? []).map(r => ({ id: r.id, name: r.name, permissions: r.permissions ?? [] })) }
+  },
+
+  async saveStaffRole({ id, name, permissions }) {
+    const r = await call('staff_role_save', { p_id: id, p_name: String(name ?? '').trim(), p_permissions: permissions ?? [] })
+    return r.ok ? { ok: true } : r
+  },
+
+  async deleteStaffRole(id) {
+    const r = await call('staff_role_delete', { p_id: id })
+    return r.ok ? { ok: true } : r
+  },
+
+  async setStaffPersonAccess({ id, roleId, extras }) {
+    const r = await call('staff_person_set_access', { p_id: id, p_role_id: roleId || null, p_extras: extras ?? [] })
+    return r.ok ? { ok: true } : r
+  },
+
   async loadStaffRegister() {
     if (!(await getSession())) return { ok: false, error: 'Sign in first.' }
     const [people, staff] = await Promise.all([
-      supabase.from('staff_people').select('id, name, designation, teacher_id, reports_to, status').order('name'),
+      supabase.from('staff_people').select('id, name, designation, teacher_id, reports_to, status, role_id, extra_permissions, login_email').order('name'),
       supabase.from('staff_members').select('branch, emp_code, name, role, person_id').order('branch').order('name'),
     ])
     const failed = [people, staff].find(r => r.error)

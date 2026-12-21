@@ -432,12 +432,12 @@ export default function HostelTab() {
   return (
     <div>
       {/* The link to hand the warden / mess staff. Access itself is the
-          hostelAccess flag on their teacher record (Settings → Teachers) —
+          'hostel' permission (a role or extra on the Staff page) —
           this only makes the URL copyable instead of memorised. */}
       <CopyLinkBar
         label="Warden / mess staff link"
         url={buildCaptureUrl(HOSTEL_ATTENDANCE_PATH, window.location.origin, import.meta.env.BASE_URL)}
-        hint="Needs 'Hostel & mess attendance access' on their teacher record (Settings → Teachers)."
+        hint="Needs 'Hostel & mess attendance', given on the Staff page (a role or an extra)."
       />
 
       {/* Filed-vs-silent across the day's five checkpoints — the hostel

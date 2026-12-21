@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const mockStore = {
   studentProfiles: {},
   timetableTeachers: [],
+  staffAccess: null,
   setCheckpointExceptions: vi.fn(),
   getCheckpointExceptionsForDate: vi.fn(),
   confirmRoll: vi.fn(),
@@ -23,9 +24,13 @@ import HostelAttendancePage from '../index'
 const DMY = '13-07-2026'
 
 const STAFF = [
-  { id: 't1', name: 'Warden Sir',      email: 'warden@lwspune.com', hostelAccess: true },
-  { id: 't2', name: 'Maths Teacher',   email: 'maths@lwspune.com' },
+  { id: 't1', name: 'Warden Sir',      email: 'warden@lwspune.com' },
+  // An old flag on the record opens nothing: only the database's answer does.
+  { id: 't2', name: 'Maths Teacher',   email: 'maths@lwspune.com', hostelAccess: true },
 ]
+
+// What my_staff_access returned for the signed-in person.
+const access = (name, ...permissions) => ({ personId: 'p-' + name, teacherId: 't1', name, status: 'active', permissions })
 
 const PROFILES = {
   'Aarav Nair':  { name: 'Aarav Nair',  lwsId: 'APJ-1', branch: 'APJ',      accountStatus: 'Active' },
@@ -37,6 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockStore.studentProfiles = PROFILES
   mockStore.timetableTeachers = STAFF
+  mockStore.staffAccess = access('Warden Sir', 'hostel')
   mockStore.getCheckpointExceptionsForDate.mockResolvedValue([])
   mockStore.getConfirmationsForDate.mockResolvedValue([])
   mockStore.getActiveLeaves.mockResolvedValue([])
@@ -58,16 +64,28 @@ describe('HostelAttendancePage — access gate', () => {
     expect(await screen.findByText('Aarav Nair')).toBeInTheDocument()
   })
 
-  // Access is a flag on the teacher record; a teacher without it must see
-  // nothing, not a read-only view. Falls closed on unknown emails too.
-  it('refuses a teacher without the flag, and an unknown email', async () => {
+  // Access is the 'hostel' permission (a role or an extra on the Staff page); a
+  // person without it must see nothing, not a read-only view. Falls closed when
+  // the database could not say who this is.
+  it('refuses a person without the permission, and an unknown sign-in', async () => {
+    mockStore.staffAccess = access('Maths Teacher', 'results')
     const { unmount } = render(<HostelAttendancePage email="maths@lwspune.com" initialDate={DMY} />)
     expect(await screen.findByText(/don't have access/i)).toBeInTheDocument()
     expect(screen.queryByText('Aarav Nair')).not.toBeInTheDocument()
     unmount()
 
+    mockStore.staffAccess = null
     render(<HostelAttendancePage email="stranger@lwspune.com" initialDate={DMY} />)
     expect(await screen.findByText(/don't have access/i)).toBeInTheDocument()
+  })
+
+  // A warden who is not a teacher signs in with their own login and has no
+  // teacher record; the page names them from the register.
+  it('opens for a non-teaching warden, named from the register', async () => {
+    mockStore.staffAccess = { ...access('Ganesh Nikam', 'hostel'), teacherId: null }
+    render(<HostelAttendancePage email="warden.desk@lwspune.com" initialDate={DMY} />)
+    expect(await screen.findByText('Aarav Nair')).toBeInTheDocument()
+    expect(screen.getByText(/Ganesh Nikam/)).toBeInTheDocument()
   })
 
   it('names the signed-in person and offers a way out (shared device)', async () => {

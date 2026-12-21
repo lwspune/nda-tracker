@@ -33,8 +33,8 @@ import SchoolAttendancePage from './pages/SchoolAttendance'
 import ScanSheetsPage from './pages/ScanSheets'
 import HostelAttendancePage from './pages/HostelAttendance'
 import { isSchoolAttendancePath, isHostelAttendancePath, isScanPath, scanExamIdFromSearch, isFeesPath, isMyPagePath } from './lib/routing'
-import { hasHostelAccess, findTeacherByEmail } from './lib/teacherDay'
-import { hasPermission, STAFF_PERMISSIONS } from './lib/staffPermissions'
+import { findTeacherByEmail } from './lib/teacherDay'
+import { STAFF_PERMISSIONS, PERMISSION_PAGES, pagesOpenedBy } from './lib/staffPermissions'
 
 export default function App() {
   const activePage = useStore(s => s.activePage)
@@ -121,8 +121,8 @@ export default function App() {
       )
     }
 
-    // /hostel-mess-attendance — warden + mess staff. Access is the hostelAccess
-    // flag on the teacher record (Settings → Teachers), checked inside the page.
+    // /hostel-mess-attendance — warden + mess staff. Access is the 'hostel'
+    // permission (a role or extra on the Staff page), checked inside the page.
     if (supabaseSession && isHostelAttendancePath(window.location.pathname, import.meta.env.BASE_URL)) {
       return (
         <StaffCaptureRoute
@@ -204,7 +204,7 @@ export default function App() {
 //   surface="school" → /school-attendance      (teachers, own lectures)
 //   surface="hostel" → /hostel-mess-attendance (warden + mess staff)
 // Both are rendered for any staff session; each page decides for itself what
-// the signed-in person may see (own timetabled periods / the hostelAccess flag).
+// the signed-in person may see (own timetabled periods / the 'hostel' permission).
 //
 // Teacher sessions load nothing on their own (initStore is a no-op for them),
 // so this route pulls the faculty_state blob (timetables, mappings, teacher
@@ -213,13 +213,14 @@ function StaffCaptureRoute({ surface, session, onLogout }) {
   const isTeacher = isTeacherSession(session)
   const loadRemoteData = useStore(s => s.loadRemoteData)
   const loadStudents   = useStore(s => s.loadStudentsFromSupabase)
+  const loadStaffAccess = useStore(s => s.loadStaffAccess)
   const [ready, setReady] = useState(!isTeacher)
 
   useEffect(() => {
     if (!isTeacher) return
     let cancelled = false
     async function load() {
-      const data = await loadFromSupabase()
+      const [data] = await Promise.all([loadFromSupabase(), loadStaffAccess()])
       if (cancelled) return
       if (data) loadRemoteData(data)
       // The blob's studentProfiles is a cache; the students table is current.
@@ -314,6 +315,37 @@ export function OnlineAdminPortal({ session, onLogout }) {
   )
 }
 
+// The first page a staff member's permissions open, in the permission list's
+// order (Fee collection comes before the rest only by being asked for in a link).
+function firstOpenedPage(grants) {
+  const key = STAFF_PERMISSIONS.map(p => p.key).find(k => grants.includes(k))
+  return key ? PERMISSION_PAGES[key] : null
+}
+
+// Where a staff sign-in lands. Filing today's periods is the job a teacher opens
+// this for, so not the Dashboard. The /fees link lands fee collection staff on
+// Fees, and the /my-page link lands a teacher on their own page. Staff who do
+// not teach land on the first page their permissions open. Set once on mount so
+// later navigation sticks.
+function landingPage({ teaches, held }) {
+  const base = import.meta.env.BASE_URL
+  if (isFeesPath(window.location.pathname, base) && held.includes('fees')) return 'fees'
+  if (!teaches) return firstOpenedPage(held) ?? 'noPages'
+  if (isMyPagePath(window.location.pathname, base)) return 'myPage'
+  return 'schoolAttendance'
+}
+
+function NoPagesYet({ name }) {
+  return (
+    <div className="card px-5 py-8 text-center max-w-lg mx-auto mt-10">
+      <div className="text-[15px] font-semibold text-ink mb-1">{name ? `Signed in as ${name}` : 'Signed in'}</div>
+      <p className="text-[13px] text-ink-3">
+        You have no pages yet. Ask the superadmin to give you a role on the Staff page.
+      </p>
+    </div>
+  )
+}
+
 // ── Teacher Portal ─────────────────────────────────────────────
 // Loads read-only data from Supabase faculty_state on mount.
 // Syllabus/timetable/settings come from faculty_state JSONB;
@@ -326,17 +358,22 @@ export function TeacherPortal({ session, onLogout }) {
   const setActivePage           = useStore(s => s.setActivePage)
   const activePage              = useStore(s => s.activePage)
   const teachers                = useStore(s => s.timetableTeachers)
+  const staffAccess             = useStore(s => s.staffAccess)
+  const loadStaffAccess         = useStore(s => s.loadStaffAccess)
   const [loaded, setLoaded]     = useState(false)
-  // Nav entry only for staff the office has flagged in Settings → Teachers.
-  const hostelAccess = hasHostelAccess(teachers, session?.user?.email)
-  // Settings → Teachers → "Edit timetable". Saves go through save_timetable,
-  // which re-checks this against the live row — this only shows the controls.
-  const timetableAccess = hasPermission(teachers, session?.user?.email, 'timetable')
-  // Every permission this teacher holds, for the nav. Monthly Reports is the
-  // one adminOnly page a permission opens; it is mounted below on the same key.
-  const grants = STAFF_PERMISSIONS
-    .filter(p => hasPermission(teachers, session?.user?.email, p.key))
-    .map(p => p.key)
+  const email = session?.user?.email
+  // What this sign-in may do comes from the database (my_staff_access: a role +
+  // extras on the Staff page). The database checks each one again where it
+  // matters (save_timetable, is_fee_staff); here it decides what is shown.
+  const grants = staffAccess?.permissions ?? []
+  // Staff who do not teach (an accountant, a manager) sign in here too, with no
+  // teacher record. When the database could not answer, a teacher record for the
+  // email still makes them a teacher, with no permissions.
+  const ownTeacher = findTeacherByEmail(teachers, email)
+  const isTeacher = Boolean(staffAccess ? staffAccess.teacherId : ownTeacher)
+  const staffName = staffAccess?.name ?? ownTeacher?.name ?? null
+  // Saves go through save_timetable, which re-checks this; this only shows the controls.
+  const timetableAccess = grants.includes('timetable')
   const reportsAccess = grants.includes('reports')
   // "Upload exam results": the Exams page shows its upload controls, and the
   // wizard they open is mounted. Without it the wizard is not in the tree at all.
@@ -344,33 +381,24 @@ export function TeacherPortal({ session, onLogout }) {
   // "Lecture log & homework": Attendance shows those two tabs, capture only.
   const attendanceLogsAccess = grants.includes('attendanceLogs')
   // "Fee collection": the superadmin's Fees page, opened on their own students
-  // (by the name on their teacher record). RLS (is_fee_staff) is the boundary.
+  // (by their name). RLS (is_fee_staff) is the boundary.
   const feesAccess = grants.includes('fees')
-  const teacherName = findTeacherByEmail(teachers, session?.user?.email)?.name ?? null
 
   useEffect(() => {
     async function loadAll() {
-      const data = await loadFromSupabase()
+      const [data, access] = await Promise.all([loadFromSupabase(), loadStaffAccess()])
       if (data) loadRemoteData(data)
+      const held = access?.permissions ?? []
       // An upload matches names, stamps batches and flags absentees against the
       // roster, and the blob's studentProfiles is only a cache (same reason as
-      // StaffCaptureRoute). Read from the blob just loaded — the store's teacher
-      // list is the pre-load render's.
-      // The lecture log and homework tabs build their rosters from it too.
-      if (hasPermission(data?.timetableTeachers, session?.user?.email, 'results')
-        || hasPermission(data?.timetableTeachers, session?.user?.email, 'attendanceLogs')) {
+      // StaffCaptureRoute). The lecture log and homework tabs build their rosters from it too.
+      if (held.includes('results') || held.includes('attendanceLogs')) {
         await loadStudents()
       }
       await loadExamsFromSupabase()
       await loadQuizzesFromSupabase()
-      // Filing today's periods is the job a teacher opens this for — land there,
-      // not on the Dashboard. Set once on mount so later navigation sticks.
-      // The /fees link lands fee collection staff on Fees instead, and the
-      // /my-page link lands a teacher on their own page.
-      const feesLink = isFeesPath(window.location.pathname, import.meta.env.BASE_URL)
-        && hasPermission(data?.timetableTeachers, session?.user?.email, 'fees')
-      const myPageLink = isMyPagePath(window.location.pathname, import.meta.env.BASE_URL)
-      setActivePage(feesLink ? 'fees' : myPageLink ? 'myPage' : 'schoolAttendance')
+      const teaches = Boolean(access ? access.teacherId : findTeacherByEmail(data?.timetableTeachers, email))
+      setActivePage(landingPage({ teaches, held }))
       setLoaded(true)
     }
     loadAll()
@@ -395,8 +423,15 @@ export function TeacherPortal({ session, onLogout }) {
     // Absent from the map without the permission, so a stale activePage falls
     // back to the Dashboard instead of reaching the page.
     ...(reportsAccess && { monthlyReports: <MonthlyReportsPage /> }),
-    ...(feesAccess && { fees: <FeesPage staff={{ name: teacherName }} /> }),
+    ...(feesAccess && { fees: <FeesPage staff={{ name: staffName }} /> }),
   }
+  // Staff who do not teach get only the pages their permissions open; with
+  // none, a page that says so instead of an empty app.
+  const opened = pagesOpenedBy(grants)
+  const shown = isTeacher ? pages : Object.fromEntries(Object.entries(pages).filter(([id]) => opened.has(id)))
+  const fallback = isTeacher
+    ? <DashboardPage />
+    : (shown[firstOpenedPage(grants)] ?? <NoPagesYet name={staffName} />)
 
   if (!loaded) {
     return (
@@ -411,10 +446,10 @@ export function TeacherPortal({ session, onLogout }) {
       <div className="flex min-h-screen bg-bg">
         {/* Only a teacher with timetable access ever saves, so only they can go stale. */}
         {timetableAccess && <StaleDataBanner />}
-        <Sidebar onLogout={onLogout} hostelAccess={hostelAccess} grants={grants} />
+        <Sidebar onLogout={onLogout} grants={grants} isTeacher={isTeacher} />
         <div className="flex-1 min-w-0 flex flex-col min-h-screen md:ml-[228px] pt-[56px] md:pt-0 pb-[60px] md:pb-0">
           <main className="flex-1 p-4 md:p-8 md:pt-7">
-            {pages[activePage] ?? <DashboardPage />}
+            {shown[activePage] ?? fallback}
           </main>
         </div>
         {resultsAccess && <UploadModal />}

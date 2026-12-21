@@ -1,131 +1,111 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { STAFF_PERMISSIONS, hasPermission, TIMETABLE_EDIT_KEYS } from '../staffPermissions'
-import { hasHostelAccess } from '../teacherDay'
+import { STAFF_PERMISSIONS, hasPermission, TIMETABLE_EDIT_KEYS, PERMISSION_PAGES, pagesOpenedBy } from '../staffPermissions'
 
-const STAFF = [
-  { id: 't1', name: 'Asha Bade Mam', email: 'asha@lwspune.com', timetableAccess: true },
-  { id: 't2', name: 'Warden Sir',    email: 'warden@lwspune.com', hostelAccess: true },
-  { id: 't3', name: 'Both Sir',      email: 'both@lwspune.com', hostelAccess: true, timetableAccess: true },
-  { id: 't4', name: 'No Email Mam',  timetableAccess: true },
-  { id: 't5', name: 'Reports Mam',   email: 'reports@lwspune.com', reportsAccess: true },
-  { id: 't6', name: 'Results Mam',   email: 'results@lwspune.com', resultsAccess: true },
-  { id: 't7', name: 'Logs Mam',      email: 'logs@lwspune.com', attendanceLogsAccess: true },
-  { id: 't8', name: 'Fees Sir',      email: 'fees@lwspune.com', feesAccess: true },
-]
+const KEYS = ['hostel', 'timetable', 'reports', 'results', 'attendanceLogs', 'fees']
+const MIGRATIONS = join(__dirname, '../../../supabase/migrations')
+
+// The newest migration that (re)defines a function is the one in force.
+function latestDefinition(fn) {
+  const files = readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort()
+  for (const f of files.reverse()) {
+    const sql = readFileSync(join(MIGRATIONS, f), 'utf8')
+    const at = sql.search(new RegExp(`create or replace function public\\.${fn}\\(`, 'i'))
+    if (at >= 0) return { file: f, sql: sql.slice(at, sql.indexOf('$$;', sql.indexOf('$$', at) + 2) + 3) }
+  }
+  return { file: null, sql: '' }
+}
 
 describe('STAFF_PERMISSIONS registry', () => {
-  it('lists hostel, timetable, reports, results, attendance logs and fees, each with a unique key, field and a label', () => {
-    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(['hostel', 'timetable', 'reports', 'results', 'attendanceLogs', 'fees'])
-    const fields = STAFF_PERMISSIONS.map(p => p.field)
-    expect(new Set(fields).size).toBe(fields.length)
+  it('lists hostel, timetable, reports, results, attendance logs and fees, each with a label', () => {
+    expect(STAFF_PERMISSIONS.map(p => p.key)).toEqual(KEYS)
     for (const p of STAFF_PERMISSIONS) {
       expect(p.label).toBeTruthy()
       expect(p.description).toBeTruthy()
     }
   })
 
-  // The hostel switch shipped as `hostelAccess` on the teacher record; renaming
-  // the field would silently revoke every warden's access.
-  it('keeps the shipped hostelAccess field name', () => {
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'hostel').field).toBe('hostelAccess')
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'timetable').field).toBe('timetableAccess')
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'reports').field).toBe('reportsAccess')
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'results').field).toBe('resultsAccess')
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'attendanceLogs').field).toBe('attendanceLogsAccess')
-    expect(STAFF_PERMISSIONS.find(p => p.key === 'fees').field).toBe('feesAccess')
+  it('names the page each permission opens for staff who do not teach', () => {
+    expect(Object.keys(PERMISSION_PAGES).sort()).toEqual([...KEYS].sort())
+    expect(pagesOpenedBy(['fees', 'hostel'])).toEqual(new Set(['fees', 'hostelAttendance']))
+    expect(pagesOpenedBy(null)).toEqual(new Set())
   })
 })
 
 describe('hasPermission', () => {
-  it('grants only the permission the record carries', () => {
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'timetable')).toBe(true)
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'hostel')).toBe(false)
-    expect(hasPermission(STAFF, 'warden@lwspune.com', 'timetable')).toBe(false)
-    expect(hasPermission(STAFF, 'both@lwspune.com', 'timetable')).toBe(true)
-    expect(hasPermission(STAFF, 'both@lwspune.com', 'hostel')).toBe(true)
-    expect(hasPermission(STAFF, 'reports@lwspune.com', 'reports')).toBe(true)
-    expect(hasPermission(STAFF, 'reports@lwspune.com', 'timetable')).toBe(false)
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'reports')).toBe(false)
-    expect(hasPermission(STAFF, 'results@lwspune.com', 'results')).toBe(true)
-    expect(hasPermission(STAFF, 'results@lwspune.com', 'reports')).toBe(false)
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'results')).toBe(false)
-    expect(hasPermission(STAFF, 'logs@lwspune.com', 'attendanceLogs')).toBe(true)
-    expect(hasPermission(STAFF, 'logs@lwspune.com', 'results')).toBe(false)
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'attendanceLogs')).toBe(false)
-    expect(hasPermission(STAFF, 'fees@lwspune.com', 'fees')).toBe(true)
-    expect(hasPermission(STAFF, 'fees@lwspune.com', 'reports')).toBe(false)
-    expect(hasPermission(STAFF, 'asha@lwspune.com', 'fees')).toBe(false)
+  const access = { personId: 'p1', teacherId: 't1', permissions: ['timetable', 'fees'] }
+
+  it('grants exactly what the signed-in person holds', () => {
+    expect(hasPermission(access, 'timetable')).toBe(true)
+    expect(hasPermission(access, 'fees')).toBe(true)
+    expect(hasPermission(access, 'hostel')).toBe(false)
   })
 
-  it('matches email regardless of case and surrounding whitespace', () => {
-    expect(hasPermission(STAFF, '  ASHA@lwspune.com ', 'timetable')).toBe(true)
-  })
-
-  it('falls closed on every unidentifiable case', () => {
-    expect(hasPermission(STAFF, 'stranger@lwspune.com', 'timetable')).toBe(false)
-    expect(hasPermission(STAFF, '', 'timetable')).toBe(false)
-    expect(hasPermission(STAFF, null, 'timetable')).toBe(false)
-    expect(hasPermission(null, 'asha@lwspune.com', 'timetable')).toBe(false)
-    expect(hasPermission([], 'asha@lwspune.com', 'timetable')).toBe(false)
-  })
-
-  it('requires a literal true — a truthy string in the JSONB grants nothing', () => {
-    expect(hasPermission([{ id: 'x', email: 'a@b.c', timetableAccess: 'yes' }], 'a@b.c', 'timetable')).toBe(false)
-    expect(hasPermission([{ id: 'x', email: 'a@b.c', timetableAccess: 1 }], 'a@b.c', 'timetable')).toBe(false)
+  it('falls closed when there is no access, or it is malformed', () => {
+    expect(hasPermission(null, 'fees')).toBe(false)
+    expect(hasPermission(undefined, 'fees')).toBe(false)
+    expect(hasPermission({}, 'fees')).toBe(false)
+    expect(hasPermission({ permissions: 'fees' }, 'fees')).toBe(false)
   })
 
   // A typo'd key would otherwise deny forever with nothing to say why.
   it('throws on an unknown permission key', () => {
-    expect(() => hasPermission(STAFF, 'asha@lwspune.com', 'timetables')).toThrow(/unknown permission/i)
-  })
-
-  // hasHostelAccess predates the registry and gates the hostel page + nav; the
-  // two must never disagree about who is a warden.
-  it('agrees with hasHostelAccess', () => {
-    for (const t of STAFF) {
-      expect(hasHostelAccess(STAFF, t.email)).toBe(hasPermission(STAFF, t.email, 'hostel'))
-    }
+    expect(() => hasPermission(access, 'timetables')).toThrow(/unknown permission/i)
   })
 })
 
-// The database function is the real boundary; the client only decides what to
-// send. These pin the two halves to the same names so a rename on one side
-// can't silently open or brick the other.
-describe('save_timetable migration agrees with the client', () => {
-  const dir = join(process.cwd(), 'supabase', 'migrations')
-  const file = readdirSync(dir).find(f => f.endsWith('_create_save_timetable.sql'))
-  const sql = file ? readFileSync(join(dir, file), 'utf8') : ''
+describe('staff_roles migration agrees with the client', () => {
+  const file = readdirSync(MIGRATIONS).find(f => f.endsWith('_staff_roles.sql'))
+  const sql = file ? readFileSync(join(MIGRATIONS, file), 'utf8') : ''
 
-  it('exists', () => {
-    expect(file).toBeTruthy()
+  it('allows exactly the client\'s permission keys, everywhere it lists them', () => {
+    const lists = [...sql.matchAll(/<@ array\[([^\]]*)\]::text\[\]/g)].map(m =>
+      m[1].split(',').map(s => s.trim().replace(/^'|'$/g, '')))
+    expect(lists.length).toBeGreaterThanOrEqual(4)
+    for (const l of lists) expect(l).toEqual(KEYS)
   })
 
-  it('accepts exactly the keys the client sends', () => {
-    expect(TIMETABLE_EDIT_KEYS).toEqual(['timetables', 'timetableMappings', 'examSchedules'])
-    const m = sql.match(/v_allowed\s+constant\s+text\[\]\s*:=\s*array\[([^\]]*)\]/i)
-    expect(m).toBeTruthy()
-    const allowed = m[1].split(',').map(s => s.trim().replace(/^'|'$/g, ''))
-    // Exact equality: the teacher list carries the permission flags, so
-    // accepting it would let a teacher grant themselves access.
-    expect(allowed).toEqual(TIMETABLE_EDIT_KEYS)
-  })
-
-  it('checks the same field the Settings switch writes', () => {
-    expect(sql).toContain(`'${STAFF_PERMISSIONS.find(p => p.key === 'timetable').field}'`)
+  // The one-time copy from the teacher-record switches. A wrong pair would
+  // silently move someone's grant to another permission.
+  it('copies each old teacher-record switch to its own key', () => {
+    for (const [field, key] of [['hostelAccess', 'hostel'], ['timetableAccess', 'timetable'], ['reportsAccess', 'reports'],
+      ['resultsAccess', 'results'], ['attendanceLogsAccess', 'attendanceLogs'], ['feesAccess', 'fees']]) {
+      expect(sql).toContain(`('${field}','${key}')`)
+    }
   })
 
   it('reads the role from app_metadata, never user_metadata', () => {
-    const code = sql.replace(/--.*$/gm, '')   // the header comment explains why, by name
+    const code = sql.replace(/--.*$/gm, '')
     expect(code).toContain("'app_metadata'")
     expect(code).not.toContain('user_metadata')
   })
 })
 
-// Fee tables are superadmin-only by RLS. The "Fee collection" switch opens them
-// to a teacher through is_fee_staff(), which must read the same field the
-// Settings switch writes, from the live faculty_state row.
+describe('the permission checks in force ask staff_has_permission', () => {
+  it('save_timetable checks the timetable permission and accepts exactly the client\'s keys', () => {
+    const { file, sql } = latestDefinition('save_timetable')
+    expect(file).toMatch(/_staff_roles\.sql$/)
+    expect(sql).toContain("public.staff_has_permission('timetable')")
+    expect(sql).not.toContain('timetableAccess')
+    const m = sql.match(/v_allowed\s+constant\s+text\[\]\s*:=\s*array\[([^\]]*)\]/i)
+    const allowed = m[1].split(',').map(s => s.trim().replace(/^'|'$/g, ''))
+    // Exact equality: the teacher list must never be writable from a teacher account.
+    expect(TIMETABLE_EDIT_KEYS).toEqual(['timetables', 'timetableMappings', 'examSchedules'])
+    expect(allowed).toEqual(TIMETABLE_EDIT_KEYS)
+  })
+
+  it('is_fee_staff checks the fees permission', () => {
+    const { file, sql } = latestDefinition('is_fee_staff')
+    expect(file).toMatch(/_staff_roles\.sql$/)
+    expect(sql).toContain("public.staff_has_permission('fees')")
+    expect(sql).not.toContain('feesAccess')
+  })
+})
+
+// Fee tables are superadmin-only by RLS. Their staff policies (still the ones
+// this migration created) open them through is_fee_staff(), which now asks
+// staff_has_permission('fees') — pinned above.
 describe('fee staff migration agrees with the client', () => {
   const dir = join(__dirname, '../../../supabase/migrations')
   const file = readdirSync(dir).find(f => f.endsWith('_fee_staff_access.sql'))
@@ -133,11 +113,6 @@ describe('fee staff migration agrees with the client', () => {
 
   it('exists', () => {
     expect(file).toBeTruthy()
-  })
-
-  it('checks the same field the Settings switch writes', () => {
-    const field = STAFF_PERMISSIONS.find(p => p.key === 'fees').field
-    expect(sql).toContain(`(t -> '${field}') = 'true'::jsonb`)
   })
 
   it('reads the role from app_metadata, never user_metadata', () => {

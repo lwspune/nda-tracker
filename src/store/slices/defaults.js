@@ -15,6 +15,10 @@ export const DEFAULTS = {
   lastDeployedAt: null,
   hydrated: IS_READ_ONLY,
   isSuperadmin: false, // session-derived (app_metadata.role==='superadmin'); never persisted
+  // The signed-in staff member's own access (my_staff_access): { personId,
+  // teacherId, name, status, permissions }. Session-derived like isSuperadmin;
+  // keep it OUT of persist.js saveToStorage.
+  staffAccess: null,
   // Set once persist.js rejects a save because faculty_state moved under us. Never
   // persisted (it describes this tab's session, not the data) and never cleared in
   // app code — only a reload recovers. Keep OUT of persist.js saveToStorage.

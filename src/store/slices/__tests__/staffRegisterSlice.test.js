@@ -3,8 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../../../lib/supabase', () => ({
   supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getSession: vi.fn() } },
 }))
+vi.mock('../../persist', () => ({ setStaffGrants: vi.fn() }))
 
 import { supabase } from '../../../lib/supabase'
+import { setStaffGrants } from '../../persist'
 import { createStaffRegisterSlice } from '../staffRegisterSlice'
 
 function builder({ data = [], error = null } = {}) {
@@ -29,7 +31,7 @@ beforeEach(() => {
 describe('loadStaffRegister', () => {
   it('reads the people and the EIS staff rows with their person link', async () => {
     session()
-    const people = builder({ data: [{ id: 'p1', name: 'Om Prakash', designation: 'Manager', teacher_id: null, reports_to: null, status: 'active' }] })
+    const people = builder({ data: [{ id: 'p1', name: 'Om Prakash', designation: 'Manager', teacher_id: null, reports_to: null, status: 'active', role_id: 'office', extra_permissions: ['fees'], login_email: 'om@lwspune.com' }] })
     const staff = builder({ data: [{ branch: 'APJ', emp_code: 'EMP7', name: 'Mr. Om Prakash', role: 'Manager', person_id: 'p1' }] })
     supabase.from.mockImplementation(t => ({ staff_people: people, staff_members: staff })[t])
 
@@ -37,7 +39,7 @@ describe('loadStaffRegister', () => {
 
     expect(r).toEqual({
       ok: true,
-      people: [{ id: 'p1', name: 'Om Prakash', designation: 'Manager', teacherId: null, reportsTo: null, status: 'active' }],
+      people: [{ id: 'p1', name: 'Om Prakash', designation: 'Manager', teacherId: null, reportsTo: null, status: 'active', roleId: 'office', extraPermissions: ['fees'], loginEmail: 'om@lwspune.com' }],
       staff: [{ branch: 'APJ', empCode: 'EMP7', name: 'Mr. Om Prakash', role: 'Manager', personId: 'p1' }],
     })
   })
@@ -97,5 +99,86 @@ describe('addStaffPerson / updateStaffPerson', () => {
     supabase.rpc.mockResolvedValue({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint' } })
     const r = await slice.addStaffPerson({ name: 'X', teacherId: 't1' })
     expect(r).toEqual({ ok: false, error: 'This teacher is already in the register. Reload the page.' })
+  })
+})
+
+// What the signed-in staff member may do, as the database says. Kept in the
+// store (session-only, never persisted) and handed to persist, which decides
+// whether a timetable save may go out.
+describe('loadStaffAccess', () => {
+  function storeWith() {
+    let state = { staffAccess: null }
+    const set = patch => { state = { ...state, ...patch } }
+    return { get: () => state, s: createStaffRegisterSlice(set, () => state) }
+  }
+
+  it('keeps what my_staff_access returned and hands the grants to persist', async () => {
+    session()
+    const access = { personId: 'p1', teacherId: 't1', name: 'Asha Bade Mam', status: 'active', permissions: ['results', 'timetable'] }
+    supabase.rpc.mockResolvedValue({ data: access, error: null })
+    const { get, s } = storeWith()
+
+    expect(await s.loadStaffAccess()).toEqual(access)
+    expect(supabase.rpc).toHaveBeenCalledWith('my_staff_access')
+    expect(get().staffAccess).toEqual(access)
+    expect(setStaffGrants).toHaveBeenLastCalledWith(['results', 'timetable'])
+  })
+
+  // Someone not in the register (or a read that failed) holds nothing.
+  it('holds nothing when the database has no answer', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    const { get, s } = storeWith()
+    expect(await s.loadStaffAccess()).toBeNull()
+    expect(get().staffAccess).toBeNull()
+    expect(setStaffGrants).toHaveBeenLastCalledWith([])
+  })
+
+  it('holds nothing when the read fails', async () => {
+    session()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    supabase.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } })
+    const { get, s } = storeWith()
+    expect(await s.loadStaffAccess()).toBeNull()
+    expect(get().staffAccess).toBeNull()
+    expect(setStaffGrants).toHaveBeenLastCalledWith([])
+  })
+
+  it('drops a permission the app does not know', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: { personId: 'p1', teacherId: null, name: 'X', status: 'active', permissions: ['fees', 'launchRockets'] }, error: null })
+    const { get, s } = storeWith()
+    await s.loadStaffAccess()
+    expect(get().staffAccess.permissions).toEqual(['fees'])
+  })
+})
+
+describe('roles and access (superadmin)', () => {
+  it('reads the roles', async () => {
+    session()
+    supabase.from.mockImplementation(() => builder({ data: [{ id: 'warden', name: 'Warden', permissions: ['hostel'] }] }))
+    expect(await slice.loadStaffRoles()).toEqual({ ok: true, roles: [{ id: 'warden', name: 'Warden', permissions: ['hostel'] }] })
+    expect(supabase.from).toHaveBeenCalledWith('staff_roles')
+  })
+
+  it('saves a role through staff_role_save', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await slice.saveStaffRole({ id: 'lab', name: ' Lab assistant ', permissions: ['reports'] })).toEqual({ ok: true })
+    expect(supabase.rpc).toHaveBeenCalledWith('staff_role_save', { p_id: 'lab', p_name: 'Lab assistant', p_permissions: ['reports'] })
+  })
+
+  it('deletes a role through staff_role_delete, passing a refusal through', async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: '2 people still hold this role' } })
+    expect(await slice.deleteStaffRole('warden')).toEqual({ ok: false, error: '2 people still hold this role.' })
+    expect(supabase.rpc).toHaveBeenCalledWith('staff_role_delete', { p_id: 'warden' })
+  })
+
+  it("sets a person's role and extras through staff_person_set_access", async () => {
+    session()
+    supabase.rpc.mockResolvedValue({ data: null, error: null })
+    expect(await slice.setStaffPersonAccess({ id: 'p1', roleId: '', extras: ['fees'] })).toEqual({ ok: true })
+    expect(supabase.rpc).toHaveBeenCalledWith('staff_person_set_access', { p_id: 'p1', p_role_id: null, p_extras: ['fees'] })
   })
 })

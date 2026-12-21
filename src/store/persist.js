@@ -8,7 +8,7 @@
 
 import { supabase } from '../lib/supabase'
 import { isTeacherSession } from '../lib/authRole'
-import { hasPermission, TIMETABLE_EDIT_KEYS } from '../lib/staffPermissions'
+import { TIMETABLE_EDIT_KEYS } from '../lib/staffPermissions'
 import { IS_READ_ONLY } from '../config'
 
 // `IS_READ_ONLY` is a runtime hostname check — `true` on Vercel/GitHub Pages, `false` on localhost.
@@ -172,6 +172,14 @@ export async function loadQuizzesFromSupabase() {
 // #1's pre-write version and be rejected as a false conflict mid-typing.
 let saveChain = Promise.resolve()
 
+// What the signed-in staff member may do (my_staff_access), handed over by
+// loadStaffAccess. Module-level, like knownVersion: it describes this tab's
+// session, never the data, so it is not in the store's persisted keys.
+let staffGrants = []
+export function setStaffGrants(grants) {
+  staffGrants = Array.isArray(grants) ? [...grants] : []
+}
+
 export function saveToSupabase(data) {
   if (!supabase) return Promise.resolve()
   saveChain = saveChain.then(() => doSave(data)).catch(err => {
@@ -188,10 +196,10 @@ async function doSave(data) {
   // write policies exclude role='teacher'), but stopping here matters for UX: an
   // RLS-blocked UPDATE matches zero rows, which the version guard below would
   // read as a lost race and show a teacher the "your data is out of date" banner.
-  // The one exception is a teacher the office has given the timetable
-  // permission: they save the timetable keys only, through save_timetable.
+  // The one exception is staff the database says hold 'timetable': they save
+  // the timetable keys only, through save_timetable, which checks it again.
   if (isTeacherSession(session)) {
-    if (!hasPermission(data.timetableTeachers, session.user?.email, 'timetable')) return
+    if (!staffGrants.includes('timetable')) return
     return saveTimetableKeys(data)
   }
   // exams + quizzes + savedInsights live in normalised tables — exclude from the JSONB blob

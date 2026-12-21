@@ -10,20 +10,28 @@ const state = {
   loadQuizzesFromSupabase: vi.fn().mockResolvedValue(),
   loadStudentsFromSupabase: vi.fn().mockResolvedValue(),
   timetableTeachers: [],
+  // What the database says this sign-in holds (my_staff_access). Set per test.
+  staffAccess: null,
+  loadStaffAccess: vi.fn(async () => state.staffAccess),
 }
 vi.mock('../store/useStore', () => ({
   default: selector => selector(state),
 }))
 vi.mock('../store/persist', () => ({ loadFromSupabase: vi.fn(() => Promise.resolve(persistBlob.data)) }))
-// What loadFromSupabase returns; the permission is read from ITS teacher list,
-// since the store's is not set until loadRemoteData runs.
+// What loadFromSupabase returns.
 const persistBlob = { data: null }
+
+// A teacher (t1) holding `permissions`.
+const asTeacher = (...permissions) => {
+  state.timetableTeachers = [{ id: 't1', name: 'Asha Bade Mam', email: 'asha@lwspune.com' }]
+  state.staffAccess = { personId: 'p1', teacherId: 't1', name: 'Asha Bade Mam', status: 'active', permissions }
+}
 
 // Stub the pages and chrome: this suite is about which page a teacher may reach.
 vi.mock('../pages/MonthlyReports', () => ({ default: () => <div data-testid="monthly-reports" /> }))
 vi.mock('../pages/Dashboard', () => ({ default: () => <div data-testid="dashboard" /> }))
 vi.mock('../components/layout/Sidebar', () => ({
-  default: ({ grants = [] }) => <div data-testid="sidebar">{grants.join(',')}</div>,
+  default: ({ grants = [], isTeacher }) => <div data-testid="sidebar" data-teacher={String(!!isTeacher)}>{grants.join(',')}</div>,
 }))
 vi.mock('../components/layout/StaleDataBanner', () => ({ default: () => null }))
 vi.mock('../pages/Exams', () => ({
@@ -44,12 +52,15 @@ const SESSION = { user: { email: 'asha@lwspune.com' } }
 beforeEach(() => {
   state.activePage = 'monthlyReports'
   persistBlob.data = null
+  state.staffAccess = null
+  state.timetableTeachers = []
   vi.clearAllMocks()
+  state.loadStaffAccess.mockImplementation(async () => state.staffAccess)
 })
 
 describe('TeacherPortal — Monthly Reports permission', () => {
   it('opens Monthly Reports for a teacher with the reports switch', async () => {
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', reportsAccess: true }]
+    asTeacher('reports')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('monthly-reports')).toBeInTheDocument()
     expect(screen.getByTestId('sidebar')).toHaveTextContent('reports')
@@ -58,7 +69,7 @@ describe('TeacherPortal — Monthly Reports permission', () => {
   // Without the switch the page is not in the teacher's map at all, so even a
   // stale activePage lands on the Dashboard rather than the reports.
   it('falls back to the Dashboard for a teacher without it', async () => {
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', timetableAccess: true }]
+    asTeacher('timetable')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
     expect(screen.queryByTestId('monthly-reports')).not.toBeInTheDocument()
@@ -69,7 +80,7 @@ describe('TeacherPortal — Monthly Reports permission', () => {
 describe('TeacherPortal — Upload exam results permission', () => {
   it('lets a teacher with the results switch upload on the Exams page', async () => {
     state.activePage = 'exams'
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', resultsAccess: true }]
+    asTeacher('results')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('exams')).toHaveAttribute('data-can-upload', 'true')
     expect(screen.getByTestId('upload-modal')).toBeInTheDocument()
@@ -78,9 +89,7 @@ describe('TeacherPortal — Upload exam results permission', () => {
   // The blob's studentProfiles is a cache; an upload matches names, stamps
   // batches and flags absentees against it, so it needs the live roster.
   it('loads the live student roster for a teacher with the results switch', async () => {
-    const teachers = [{ id: 't1', email: 'asha@lwspune.com', resultsAccess: true }]
-    persistBlob.data = { timetableTeachers: teachers }
-    state.timetableTeachers = teachers
+    asTeacher('results')
     state.activePage = 'exams'
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('exams')
@@ -88,9 +97,7 @@ describe('TeacherPortal — Upload exam results permission', () => {
   })
 
   it('does not load the roster for a teacher without it', async () => {
-    const teachers = [{ id: 't1', email: 'asha@lwspune.com', reportsAccess: true }]
-    persistBlob.data = { timetableTeachers: teachers }
-    state.timetableTeachers = teachers
+    asTeacher('reports')
     state.activePage = 'exams'
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('exams')
@@ -99,7 +106,7 @@ describe('TeacherPortal — Upload exam results permission', () => {
 
   it('keeps the Exams page read-only and the wizard unmounted without it', async () => {
     state.activePage = 'exams'
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com', reportsAccess: true }]
+    asTeacher('reports')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('exams')).toHaveAttribute('data-can-upload', 'false')
     expect(screen.queryByTestId('upload-modal')).not.toBeInTheDocument()
@@ -108,7 +115,7 @@ describe('TeacherPortal — Upload exam results permission', () => {
 
 describe('TeacherPortal — My Page', () => {
   it("opens the teacher's own page with their sign-in email", async () => {
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    asTeacher()
     state.activePage = 'myPage'
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('teachers-page')).toHaveAttribute('data-email', 'asha@lwspune.com')
@@ -116,7 +123,7 @@ describe('TeacherPortal — My Page', () => {
 
   // Superadmin's list of every teacher is not in a teacher's map at all.
   it('never mounts the all-teachers page for a teacher', async () => {
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    asTeacher()
     state.activePage = 'teachers'
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
@@ -124,17 +131,20 @@ describe('TeacherPortal — My Page', () => {
   })
 })
 
-// "Fee collection" (Settings → Teachers) opens the superadmin's Fees page to the
+// "Fee collection" (a role or extra on the Staff page) opens the superadmin's Fees page to the
 // people who collect fees. The database is the boundary (is_fee_staff()); this
 // is whether the page is in their map at all.
 describe('TeacherPortal — Fee collection permission', () => {
-  const RAVI = { id: 't9', name: 'Ravi Nagpurkar', email: 'asha@lwspune.com', feesAccess: true }
+  const ravi = (...permissions) => {
+    state.timetableTeachers = [{ id: 't9', name: 'Ravi Nagpurkar', email: 'asha@lwspune.com' }]
+    state.staffAccess = { personId: 'p9', teacherId: 't9', name: 'Ravi Nagpurkar', status: 'active', permissions }
+  }
 
   afterEach(() => window.history.replaceState(null, '', '/'))
 
   it('opens Fees, with their own name, for a teacher with the switch', async () => {
     state.activePage = 'fees'
-    state.timetableTeachers = [RAVI]
+    ravi('fees')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('fees')).toHaveAttribute('data-staff', 'Ravi Nagpurkar')
     expect(screen.getByTestId('sidebar')).toHaveTextContent('fees')
@@ -142,7 +152,7 @@ describe('TeacherPortal — Fee collection permission', () => {
 
   it('keeps Fees out of the map without it', async () => {
     state.activePage = 'fees'
-    state.timetableTeachers = [{ ...RAVI, feesAccess: false }]
+    ravi()
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
     expect(screen.queryByTestId('fees')).not.toBeInTheDocument()
@@ -150,8 +160,7 @@ describe('TeacherPortal — Fee collection permission', () => {
 
   it('lands on Fees when opened from the /fees link', async () => {
     window.history.replaceState(null, '', '/fees')
-    state.timetableTeachers = [RAVI]
-    persistBlob.data = { timetableTeachers: [RAVI] }
+    ravi('fees')
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('sidebar')
     expect(state.setActivePage).toHaveBeenCalledWith('fees')
@@ -160,8 +169,7 @@ describe('TeacherPortal — Fee collection permission', () => {
 
   it('lands on the usual page from the /fees link without the switch', async () => {
     window.history.replaceState(null, '', '/fees')
-    state.timetableTeachers = [{ ...RAVI, feesAccess: false }]
-    persistBlob.data = { timetableTeachers: [{ ...RAVI, feesAccess: false }] }
+    ravi()
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('sidebar')
     expect(state.setActivePage).toHaveBeenCalledWith('schoolAttendance')
@@ -176,7 +184,7 @@ describe('TeacherPortal — the /my-page link', () => {
 
   it('lands on My Page when opened from the /my-page link', async () => {
     window.history.replaceState(null, '', '/my-page')
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    asTeacher()
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('sidebar')
     expect(state.setActivePage).toHaveBeenCalledWith('myPage')
@@ -184,7 +192,7 @@ describe('TeacherPortal — the /my-page link', () => {
   })
 
   it('still lands on School attendance from the plain link', async () => {
-    state.timetableTeachers = [{ id: 't1', email: 'asha@lwspune.com' }]
+    asTeacher()
     render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
     await screen.findByTestId('sidebar')
     expect(state.setActivePage).toHaveBeenCalledWith('schoolAttendance')
@@ -192,7 +200,47 @@ describe('TeacherPortal — the /my-page link', () => {
   })
 })
 
-// Superadmin opening the same link lands on the Teachers page (where it is copied).
+// Staff who do not teach (an accountant, a manager) sign in like a teacher but
+// have no teacher record: they see only the pages their permissions open.
+describe('TeacherPortal — a staff sign-in with no teacher record', () => {
+  const accountant = (...permissions) => {
+    state.timetableTeachers = [{ id: 't1', name: 'Asha Bade Mam', email: 'asha@lwspune.com' }]
+    state.staffAccess = { personId: 'p5', teacherId: null, name: 'Shreepad Kulkarni', status: 'active', permissions }
+  }
+  const ACCT = { user: { email: 'accounts@lwspune.com' } }
+
+  it('opens only what their permissions open, under their own name', async () => {
+    accountant('fees')
+    state.activePage = 'dashboard'
+    render(<TeacherPortal session={ACCT} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('fees')).toHaveAttribute('data-staff', 'Shreepad Kulkarni')
+    expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument()
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-teacher', 'false')
+    expect(state.setActivePage).toHaveBeenCalledWith('fees')
+  })
+
+  it('says so when they hold nothing yet', async () => {
+    accountant()
+    state.activePage = 'dashboard'
+    render(<TeacherPortal session={ACCT} onLogout={vi.fn()} />)
+    expect(await screen.findByText(/no pages yet/i)).toBeInTheDocument()
+    expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument()
+  })
+
+  // The database could not answer: a teacher still sees their teacher pages,
+  // with no permission, rather than an empty app.
+  it('falls back to no permissions, keeping a teacher a teacher, when access cannot be read', async () => {
+    state.timetableTeachers = [{ id: 't1', name: 'Asha Bade Mam', email: 'asha@lwspune.com' }]
+    state.staffAccess = null
+    state.activePage = 'fees'
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('dashboard')).toBeInTheDocument()
+    expect(screen.getByTestId('sidebar')).toHaveAttribute('data-teacher', 'true')
+    expect(screen.getByTestId('sidebar').textContent).toBe('')
+  })
+})
+
+// Superadmin opening the same link lands on the Staff page (where it is copied).
 describe('OnlineAdminPortal — the /my-page link', () => {
   afterEach(() => window.history.replaceState(null, '', '/'))
 

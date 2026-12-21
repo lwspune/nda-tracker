@@ -195,3 +195,50 @@ describe('Sidebar — no Homework page', () => {
     expect(screen.queryAllByRole('button', { name: /homework/i })).toHaveLength(0)
   })
 })
+
+// Staff who do not teach (an accountant, a manager, a warden) sign in on the
+// teacher side with no teacher record. Their menu is the pages their
+// permissions open and nothing else: no analytics, no My Lectures.
+describe('Sidebar — staff who do not teach', () => {
+  beforeEach(() => {
+    state.activePage = 'fees'
+    state.isSuperadmin = false
+  })
+
+  const allLabels = () => [...new Set(screen.getAllByRole('button').map(b => b.textContent))].join('|')
+
+  it('shows an accountant only Fees', () => {
+    renderAs('teacher', { grants: ['fees'], isTeacher: false })
+    expect(screen.getAllByRole('button', { name: /fees/i }).length).toBeGreaterThan(0)
+    for (const page of [/Dashboard/, /Exams/, /Students/, /My Lectures/, /My Page/, /Timetable/]) {
+      expect(screen.queryAllByRole('button', { name: page })).toHaveLength(0)
+    }
+  })
+
+  it('shows a warden Hostel & Mess', () => {
+    renderAs('teacher', { grants: ['hostel'], isTeacher: false })
+    expect(screen.getAllByRole('button', { name: /Hostel & Mess/ }).length).toBeGreaterThan(0)
+    expect(allLabels()).not.toMatch(/Dashboard/)
+  })
+
+  it('opens each permission\'s page and only those', () => {
+    renderAs('teacher', { grants: ['reports', 'attendanceLogs'], isTeacher: false })
+    expect(screen.getAllByRole('button', { name: /Monthly Reports/ }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /Attendance/ }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole('button', { name: /Toppers/ })).toHaveLength(0)
+  })
+})
+
+describe('Sidebar — Hostel & Mess', () => {
+  beforeEach(() => { state.activePage = 'dashboard'; state.isSuperadmin = false })
+
+  it('shows it to a teacher holding the hostel permission', () => {
+    renderAs('teacher', { grants: ['hostel'] })
+    expect(screen.getAllByRole('button', { name: /Hostel & Mess/ }).length).toBeGreaterThan(0)
+  })
+
+  it('hides it from a teacher without', () => {
+    renderAs('teacher', { grants: ['fees'] })
+    expect(screen.queryAllByRole('button', { name: /Hostel & Mess/ })).toHaveLength(0)
+  })
+})
