@@ -40,13 +40,13 @@ const NAV = [
   // page). TeacherPortal mounts the page on the same permission.
   { id: 'monthlyReports', icon: '📨', label: 'Monthly Reports', adminOnly: true, permission: 'reports' },
   { id: 'settings',       icon: '⚙', label: 'Settings', adminOnly: true },
-  { id: 'teacherFeedback', icon: '🗣', label: 'Feedback', superadminOnly: true },
   // Fee reminders and the call list. Superadmin, plus staff who hold the
   // "Fee collection" permission; RLS on every fee table is the real boundary.
   { id: 'fees',            icon: '₹', label: 'Fees', superadminOnly: true, permission: 'fees' },
-  // Every teacher's attendance (from EIS), leave and lectures. Superadmin only:
-  // the tables are private by RLS, so a plain admin would see an empty page.
-  { id: 'teachers', icon: '🧑‍🏫', label: 'Teachers', superadminOnly: true },
+  // Staff: everyone who works here, their roles, logins, attendance, leave and
+  // feedback (the Feedback page is a tab of it since 2026-12-21). Superadmin
+  // only: the tables are private by RLS, so a plain admin would see an empty page.
+  { id: 'teachers', icon: '🧑‍🏫', label: 'Staff', superadminOnly: true },
   // The same page for a teacher, showing only themselves: their attendance,
   // their leave requests (they apply here) and their own periods.
   { id: 'myPage', icon: '🧑‍🏫', label: 'My Page', teacherOnly: true },

@@ -23,7 +23,7 @@ import { isStaleChunkError, STALE_CHUNK_MESSAGE } from '../lib/chunkError'
 import { parseFailedNames } from '../lib/sendLog'
 import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
 
-// canUploadResults — a teacher holding Settings → Teachers → "Upload exam
+// canUploadResults — staff holding "Upload exam
 // results" (TeacherPortal passes it). Opens the upload/correct controls only;
 // sending, delete and scanning stay admin.
 export default function ExamsPage({ canUploadResults = false }) {

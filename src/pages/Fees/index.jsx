@@ -156,7 +156,7 @@ function FeesBody({ staff }) {
         <CopyLinkBar
           label="Fee collection link"
           url={buildCaptureUrl(FEES_PATH, window.location.origin, import.meta.env.BASE_URL)}
-          hint="For staff with Fee collection switched on in Settings → Teachers. They sign in with their own login."
+          hint="For staff given Fee collection on the Staff page (a role or an extra). They sign in with their own login."
         />
       )}
 

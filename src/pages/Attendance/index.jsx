@@ -64,7 +64,7 @@ function buildStudentStats(records, lwsIdToName) {
 // ── page ─────────────────────────────────────────────────────
 
 // canFileLogs — a teacher holding the "Lecture log & homework" permission
-// (Settings → Teachers). Opens the lecture log and Homework → Not done,
+// (a role or extra on the Staff page). Opens the lecture log and Homework → Not done,
 // without their send buttons.
 // email — the signed-in teacher's, handed on to Homework → Assigned & graded,
 // which shows a teacher only the homework they set.

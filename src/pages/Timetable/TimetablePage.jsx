@@ -31,7 +31,7 @@ function currentMondayISO() {
 // ── Component ─────────────────────────────────────────────
 
 // canEdit: a teacher the office has given the "Edit timetable" permission
-// (Settings → Teachers). They get exactly the edits the save_timetable database
+// (a role or extra on the Staff page). They get exactly the edits the save_timetable database
 // function accepts — never one it refuses, or the click would look saved and be
 // thrown away. Timetable create/rename/delete, retiming or deleting an existing
 // slot, sends and calendar sync stay admin-only.

@@ -1,21 +1,15 @@
 import { useState } from 'react'
-import useStore from '../../store/useStore'
 import { PageHeader } from '../../components/ui'
 import BranchesTab from './BranchesTab'
 import BatchesTab from './BatchesTab'
-import TeachersTab from './TeachersTab'
 import NdaWeightageTab from './NdaWeightageTab'
 import MonitoringTab from './MonitoringTab'
 import WhatsAppTab from './WhatsAppTab'
 import MentorshipTab from './MentorshipTab'
-import StaffTab from './StaffTab'
 
 const TABS = [
   { id: 'branches',  label: 'Branches' },
   { id: 'batches',   label: 'Batches' },
-  { id: 'teachers',  label: 'Teachers' },
-  // Superadmin only: staff_people is superadmin-only by RLS.
-  { id: 'staff',     label: 'Staff', superadmin: true },
   { id: 'weightage', label: 'NDA Weightage' },
   { id: 'monitoring', label: 'Monitoring' },
   { id: 'whatsapp',  label: 'WhatsApp' },
@@ -24,12 +18,12 @@ const TABS = [
 
 export default function SettingsPage() {
   const [tab, setTab] = useState('branches')
-  const isSuperadmin = useStore(s => s.isSuperadmin)
-  const tabs = TABS.filter(t => !t.superadmin || isSuperadmin)
+  // Teachers and Staff moved to the Staff page (superadmin, 2026-12-21).
+  const tabs = TABS
 
   return (
     <div>
-      <PageHeader title="Settings" sub="Manage branches, batches, teachers, and WhatsApp messages" />
+      <PageHeader title="Settings" sub="Manage branches, batches, weightage and WhatsApp messages" />
 
       {/* Below md the row scrolls on its own instead of widening the page: the
           tabs need ~760px. It is capped at the viewport less <main>'s p-4,
@@ -52,8 +46,6 @@ export default function SettingsPage() {
 
       {tab === 'branches'  && <BranchesTab />}
       {tab === 'batches'   && <BatchesTab />}
-      {tab === 'teachers'  && <TeachersTab />}
-      {tab === 'staff' && isSuperadmin && <StaffTab />}
       {tab === 'weightage' && <NdaWeightageTab />}
       {tab === 'monitoring' && <MonitoringTab />}
       {tab === 'whatsapp'  && <WhatsAppTab onSwitchTab={setTab} />}

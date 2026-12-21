@@ -397,7 +397,7 @@ describe('Exams page — re-upload buttons (faculty mode)', () => {
 
 // ── Teacher with the "Upload exam results" permission ────────────────────────
 //
-// Settings → Teachers → "Upload exam results" (resultsAccess). TeacherPortal
+// The "Upload exam results" permission (results, Staff page). TeacherPortal
 // passes canUploadResults; the page shows the upload/correct-results controls
 // and NOTHING that sends to parents or deletes.
 

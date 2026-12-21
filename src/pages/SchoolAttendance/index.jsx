@@ -451,7 +451,7 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
           <p className="text-[13px] text-ink-3">
             This login is <strong>not linked to a teacher record</strong>, so we can't tell which
             periods are yours. Ask the office to add <span className="font-mono">{email || 'your email'}</span> to
-            your teacher entry under Settings → Teachers.
+            your teacher record on the Staff page.
           </p>
         </div>
       ) : (

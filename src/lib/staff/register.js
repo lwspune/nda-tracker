@@ -1,4 +1,4 @@
-// The staff register as a tree (Settings → Staff, owner 2026-12-21). Pure; the
+// The staff register as a tree (the Staff page, owner 2026-12-21). Pure; the
 // rules that matter live in the database (staff_people_guard): these helpers
 // only shape what is shown and which managers a picker offers.
 //
@@ -12,7 +12,7 @@ const byName = (a, b) => String(a.displayName ?? a.name).localeCompare(String(b.
 /**
  * Adds displayName, kind ('teacher' | 'staff' | 'other') and a one-line detail.
  * A teacher is named from the live teacher record, so a rename in
- * Settings → Teachers shows here at once; the stored name is the fallback.
+ * the teacher record shows here at once; the stored name is the fallback.
  */
 export function describePeople(people, { teachers = [], staff = [] } = {}) {
   const teacherById = new Map((teachers ?? []).map(t => [t.id, t]))
@@ -96,7 +96,7 @@ export function directReportCounts(people) {
 
 /**
  * Teacher records and EIS staff with no register row yet: a teacher added in
- * Settings → Teachers, or someone a new EIS pull found. EIS rows are grouped
+ * on the Staff page, or someone a new EIS pull found. EIS rows are grouped
  * into people the way the Teachers page groups them (groupStaff).
  */
 export function missingFromRegister({ teachers = [], staff = [], people = [] }) {

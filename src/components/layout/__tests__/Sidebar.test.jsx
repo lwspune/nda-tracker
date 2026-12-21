@@ -147,9 +147,10 @@ describe('Sidebar — Fees', () => {
   })
 })
 
-// Teachers is superadmin's list of every teacher; My Page is a teacher's own
+// Staff is superadmin's page of everyone who works here (it was Teachers until
+// 2026-12-21); My Page is a teacher's own
 // copy of the same page. A plain admin gets neither (owner, 2026-12-08).
-describe('Sidebar — Teachers / My Page', () => {
+describe('Sidebar — Staff / My Page', () => {
   beforeEach(() => {
     state.activePage = 'dashboard'
     state.isSuperadmin = false
@@ -157,22 +158,22 @@ describe('Sidebar — Teachers / My Page', () => {
 
   const links = name => screen.queryAllByRole('button', { name })
 
-  it('shows Teachers to superadmin', () => {
+  it('shows Staff to superadmin', () => {
     state.isSuperadmin = true
     renderAs('admin')
-    expect(links(/^🧑‍🏫\s*Teachers$/).length).toBeGreaterThan(0)
+    expect(links(/^🧑‍🏫\s*Staff$/).length).toBeGreaterThan(0)
     expect(links(/My Page/)).toHaveLength(0)
   })
 
-  it('hides Teachers from a plain admin', () => {
+  it('hides Staff from a plain admin', () => {
     renderAs('admin')
-    expect(links(/^🧑‍🏫\s*Teachers$/)).toHaveLength(0)
+    expect(links(/^🧑‍🏫\s*Staff$/)).toHaveLength(0)
   })
 
-  it('shows a teacher My Page, never Teachers', () => {
+  it('shows a teacher My Page, never Staff', () => {
     renderAs('teacher')
     expect(links(/My Page/).length).toBeGreaterThan(0)
-    expect(links(/^🧑‍🏫\s*Teachers$/)).toHaveLength(0)
+    expect(links(/^🧑‍🏫\s*Staff$/)).toHaveLength(0)
   })
 
   it('opens the page', () => {
@@ -240,5 +241,15 @@ describe('Sidebar — Hostel & Mess', () => {
   it('hides it from a teacher without', () => {
     renderAs('teacher', { grants: ['fees'] })
     expect(screen.queryAllByRole('button', { name: /Hostel & Mess/ })).toHaveLength(0)
+  })
+})
+
+// Feedback is a tab of the Staff page now, not a page of its own.
+describe('Sidebar — no separate Feedback entry', () => {
+  it('does not list Feedback for superadmin', () => {
+    state.isSuperadmin = true
+    state.activePage = 'dashboard'
+    renderAs('admin')
+    expect(screen.queryAllByRole('button', { name: /Feedback/ })).toHaveLength(0)
   })
 })

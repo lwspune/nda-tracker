@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import useStore from '../../store/useStore'
 import { useMode } from '../../context/ModeContext'
 import { findTeacherByEmail } from '../../lib/teacherDay'
 import { EmptyState } from '../../components/ui'
-import TeacherList from './TeacherList'
 import TeacherView from './TeacherView'
-import StaffView from './StaffView'
+import StaffHome from './StaffHome'
 
 // The local calendar date, which in this app is always IST.
 function todayIso() {
@@ -13,8 +12,9 @@ function todayIso() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-// Teachers (superadmin) and My Page (a teacher). Superadmin picks any teacher
-// from a list; a teacher sees only themselves, resolved from the sign-in email
+// Staff (superadmin) and My Page (a teacher). Superadmin gets the Staff page:
+// everyone who works here, their roles, logins, leave and feedback (StaffHome,
+// 2026-12-21). A teacher sees only themselves, resolved from the sign-in email
 // the same way /school-attendance does. A plain admin sees nothing: the page is
 // superadmin's (owner, 2026-12-08).
 //
@@ -26,8 +26,6 @@ export default function TeachersPage({ email = null, today = todayIso() }) {
   const teachers     = useStore(s => s.timetableTeachers)
   const holidaysLoaded = useStore(s => s.holidaysLoaded)
   const loadHolidays   = useStore(s => s.loadHolidays)
-  // { kind: 'teacher', id } or { kind: 'staff', member }
-  const [selected, setSelected] = useState(null)
 
   const allowed = mode === 'teacher' || (mode === 'admin' && isSuperadmin)
   useEffect(() => {
@@ -41,7 +39,7 @@ export default function TeachersPage({ email = null, today = todayIso() }) {
         <EmptyState
           icon="🧑‍🏫"
           title="Your sign-in is not linked to a teacher record"
-          sub="Ask the office to add your email to your teacher record in Settings → Teachers."
+          sub="Ask the office to add your email to your teacher record on the Staff page."
         />
       )
     }
@@ -49,18 +47,8 @@ export default function TeachersPage({ email = null, today = todayIso() }) {
   }
 
   if (mode !== 'admin' || !isSuperadmin) {
-    return <EmptyState icon="🔒" title="Teachers" sub="This page is only for superadmin." />
+    return <EmptyState icon="🔒" title="Staff" sub="This page is only for superadmin." />
   }
 
-  const back = () => setSelected(null)
-  if (selected?.kind === 'staff') return <StaffView member={selected.member} today={today} onBack={back} />
-  const teacher = selected?.kind === 'teacher' && teachers.find(t => t.id === selected.id)
-  if (teacher) return <TeacherView teacher={teacher} today={today} canDecide onBack={back} />
-  return (
-    <TeacherList
-      teachers={teachers}
-      onOpen={id => setSelected({ kind: 'teacher', id })}
-      onOpenStaff={member => setSelected({ kind: 'staff', member })}
-    />
-  )
+  return <StaffHome today={today} />
 }

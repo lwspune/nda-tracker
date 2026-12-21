@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ModeContext } from '../../../context/ModeContext'
 
 const mockStore = {
@@ -18,11 +18,25 @@ const mockStore = {
   cancelTeacherLeave: vi.fn(),
   decideTeacherLeave: vi.fn(),
   getSubmissionsForDate: vi.fn(),
+  // The superadmin's list comes from the staff register (2026-12-21).
+  loadStaffRegister: vi.fn(),
+  loadStaffRoles: vi.fn(),
 }
 
 vi.mock('../../../store/useStore', () => ({
   default: (selector) => selector(mockStore),
 }))
+vi.mock('../../../lib/supabase', () => ({
+  supabase: { auth: { getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok' } } })) } },
+}))
+vi.mock('../../TeacherFeedback', () => ({ default: () => null }))
+
+// One register row per teacher; the 'other staff' tests add their own.
+const person = (id, name, extra = {}) => ({
+  id, name, designation: null, teacherId: null, reportsTo: null, status: 'active',
+  roleId: null, extraPermissions: [], loginEmail: null, ...extra,
+})
+const TEACHER_PEOPLE = [person('pv', 'Vishal Bangar', { teacherId: 't1' }), person('pp', 'Pranjali Kate', { teacherId: 't2' })]
 
 import TeachersPage from '../index'
 
@@ -85,7 +99,11 @@ beforeEach(() => {
   mockStore.holidays = []
   mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: [] })
   mockStore.loadStaffMonth.mockResolvedValue({ ok: true, attendance: [], pulls: [], leaves: [] })
+  mockStore.loadStaffRegister.mockResolvedValue({ ok: true, people: TEACHER_PEOPLE, staff: [] })
+  mockStore.loadStaffRoles.mockResolvedValue({ ok: true, roles: [] })
+  vi.stubGlobal('fetch', vi.fn(async () => ({ json: async () => ({ ok: true, emails: [] }) })))
 })
+afterEach(() => vi.unstubAllGlobals())
 
 describe('who sees what', () => {
   it('lists every teacher for superadmin, with their pending leave', async () => {
@@ -103,7 +121,7 @@ describe('who sees what', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Pranjali Kate/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Pranjali Kate' })).toBeInTheDocument()
     expect(mockStore.loadTeacherMonth).toHaveBeenCalledWith({ teacherId: 't2', from: '2026-11-01', to: '2026-11-30' })
-    fireEvent.click(screen.getByRole('button', { name: /All teachers/ }))
+    fireEvent.click(screen.getByRole('button', { name: /All staff/ }))
     expect(await screen.findByRole('button', { name: /Vishal Bangar/ })).toBeInTheDocument()
   })
 
@@ -112,13 +130,14 @@ describe('who sees what', () => {
     expect(screen.getByText(/only for superadmin/i)).toBeInTheDocument()
     expect(screen.queryByText('Vishal Bangar')).not.toBeInTheDocument()
     expect(mockStore.loadPendingTeacherLeaves).not.toHaveBeenCalled()
+    expect(mockStore.loadStaffRegister).not.toHaveBeenCalled()
   })
 
   it('shows a teacher only their own page', async () => {
     renderAs('teacher', { email: ' VISHAL@lws.in ' })
     expect(await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })).toBeInTheDocument()
     expect(screen.queryByText('Pranjali Kate')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /All teachers/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /All staff/ })).not.toBeInTheDocument()
     expect(mockStore.loadTeacherMonth).toHaveBeenCalledWith({ teacherId: 't1', from: '2026-11-01', to: '2026-11-30' })
     expect(mockStore.loadPendingTeacherLeaves).not.toHaveBeenCalled()
   })
@@ -281,9 +300,12 @@ describe('other staff', () => {
     pulls: [{ branch: 'LWS Pune', fromDate: '2026-11-01', toDate: '2026-11-30', pulledAt: '2026-11-30T13:00:00Z' }],
     leaves: [],
   }
+  // In the register: Monika is one person on both branches.
+  const IN_REGISTER = STAFF.map(s => ({ ...s, personId: { 'Ravi Kumar': 'pr', 'Asha Rao': 'pa', 'Ms. Monika Negi': 'pm' }[s.name] }))
+  const STAFF_PEOPLE = [person('pr', 'Ravi Kumar'), person('pa', 'Asha Rao'), person('pm', 'Ms. Monika Negi')]
   beforeEach(() => {
     mockStore.isSuperadmin = true
-    mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: STAFF })
+    mockStore.loadStaffRegister.mockResolvedValue({ ok: true, people: [...TEACHER_PEOPLE, ...STAFF_PEOPLE], staff: IN_REGISTER })
     mockStore.loadStaffMonth.mockResolvedValue(STAFF_MONTH)
   })
 
@@ -330,7 +352,7 @@ describe('other staff', () => {
     expect(screen.queryByRole('button', { name: /apply for leave/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/daily lectures/i)).not.toBeInTheDocument()
     expect(mockStore.loadTeacherMonth).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: /All teachers and staff/ }))
+    fireEvent.click(screen.getByRole('button', { name: /All staff/ }))
     expect(await screen.findByRole('button', { name: /Asha Rao/ })).toBeInTheDocument()
   })
 
@@ -345,18 +367,10 @@ describe('other staff', () => {
     expect(within(screen.getByTestId('day-2026-11-27')).getByText(/No punch/)).toBeInTheDocument()
   })
 
-  it('says so when the staff list cannot be read, and still lists the teachers', async () => {
-    mockStore.loadStaffList.mockResolvedValue({ ok: false, error: 'Could not load staff: denied' })
-    renderAs('admin')
-    expect(await screen.findByText(/Could not load staff: denied/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Vishal Bangar/ })).toBeInTheDocument()
-  })
-
-  it('shows no staff section before the first staff pull', async () => {
-    mockStore.loadStaffList.mockResolvedValue({ ok: true, staff: [] })
+  it('shows no Other staff section when the register holds only teachers', async () => {
+    mockStore.loadStaffRegister.mockResolvedValue({ ok: true, people: TEACHER_PEOPLE, staff: [] })
     renderAs('admin')
     await screen.findByRole('button', { name: /Vishal Bangar/ })
-    await waitFor(() => expect(mockStore.loadStaffList).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: /other staff/i })).not.toBeInTheDocument()
   })
 
@@ -364,7 +378,7 @@ describe('other staff', () => {
     mockStore.isSuperadmin = false
     renderAs('teacher', { email: 'vishal@lws.in' })
     await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
-    expect(mockStore.loadStaffList).not.toHaveBeenCalled()
+    expect(mockStore.loadStaffRegister).not.toHaveBeenCalled()
   })
 })
 
@@ -417,7 +431,7 @@ describe('page layout', () => {
     renderAs('admin')
     fireEvent.click(await screen.findByRole('button', { name: /Vishal Bangar/ }))
     await screen.findByRole('heading', { level: 1, name: 'Vishal Bangar' })
-    expect(screen.getByRole('button', { name: /All teachers/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /All staff/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Apply for leave/ })).not.toBeInTheDocument()
   })
 })
