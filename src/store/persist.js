@@ -180,6 +180,11 @@ export function setStaffGrants(grants) {
   staffGrants = Array.isArray(grants) ? [...grants] : []
 }
 
+// Resolves once every save queued so far has finished (failed ones included).
+export function whenSaved() {
+  return saveChain
+}
+
 export function saveToSupabase(data) {
   if (!supabase) return Promise.resolve()
   saveChain = saveChain.then(() => doSave(data)).catch(err => {

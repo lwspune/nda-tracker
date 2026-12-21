@@ -3,10 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('../../../lib/supabase', () => ({
   supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getSession: vi.fn() } },
 }))
-vi.mock('../../persist', () => ({ setStaffGrants: vi.fn() }))
+vi.mock('../../persist', () => ({ setStaffGrants: vi.fn(), whenSaved: vi.fn(() => Promise.resolve()) }))
 
 import { supabase } from '../../../lib/supabase'
-import { setStaffGrants } from '../../persist'
+import { setStaffGrants, whenSaved } from '../../persist'
 import { createStaffRegisterSlice } from '../staffRegisterSlice'
 
 function builder({ data = [], error = null } = {}) {
@@ -180,5 +180,48 @@ describe('roles and access (superadmin)', () => {
     supabase.rpc.mockResolvedValue({ data: null, error: null })
     expect(await slice.setStaffPersonAccess({ id: 'p1', roleId: '', extras: ['fees'] })).toEqual({ ok: true })
     expect(supabase.rpc).toHaveBeenCalledWith('staff_person_set_access', { p_id: 'p1', p_role_id: null, p_extras: ['fees'] })
+  })
+})
+
+// A teacher record lives in faculty_state; staff_person_add checks it is there,
+// so the register row is added only after the record's save has landed.
+describe('addTeacher', () => {
+  function storeWith(addTimetableTeacher) {
+    const state = { addTimetableTeacher }
+    return createStaffRegisterSlice(() => {}, () => state)
+  }
+
+  it('saves the teacher record, waits for the save, then registers them', async () => {
+    session()
+    const order = []
+    const addTimetableTeacher = vi.fn(() => { order.push('record'); return 't9' })
+    whenSaved.mockImplementation(async () => { order.push('saved') })
+    supabase.rpc.mockImplementation(async () => { order.push('register'); return { data: 'p9', error: null } })
+
+    const r = await storeWith(addTimetableTeacher).addTeacher({ name: ' Neha Joshi ', email: 'neha@lws.in' })
+
+    expect(r).toEqual({ ok: true, teacherId: 't9', personId: 'p9' })
+    expect(addTimetableTeacher).toHaveBeenCalledWith('Neha Joshi', 'neha@lws.in')
+    expect(supabase.rpc).toHaveBeenCalledWith('staff_person_add', { p_name: 'Neha Joshi', p_teacher_id: 't9', p_eis: [] })
+    expect(order).toEqual(['record', 'saved', 'register'])
+  })
+
+  it('says the teacher was saved but not registered when the register refuses', async () => {
+    session()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    whenSaved.mockResolvedValue()
+    supabase.rpc.mockResolvedValue({ data: null, error: { code: '22023', message: 'no teacher record t9' } })
+    const r = await storeWith(vi.fn(() => 't9')).addTeacher({ name: 'Neha', email: '' })
+    expect(r.ok).toBe(false)
+    expect(r.teacherId).toBe('t9')
+    expect(r.error).toMatch(/Not in the register yet/)
+  })
+
+  it('refuses a blank name without touching anything', async () => {
+    session()
+    const add = vi.fn(() => null)
+    const r = await storeWith(add).addTeacher({ name: '   ' })
+    expect(r).toEqual({ ok: false, error: 'Give the teacher a name.' })
+    expect(supabase.rpc).not.toHaveBeenCalled()
   })
 })

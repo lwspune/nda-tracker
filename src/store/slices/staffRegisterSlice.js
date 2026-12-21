@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase'
 import { getSession } from './session'
-import { setStaffGrants } from '../persist'
+import { setStaffGrants, whenSaved } from '../persist'
 import { STAFF_PERMISSIONS } from '../../lib/staffPermissions'
 
 const KNOWN = new Set(STAFF_PERMISSIONS.map(p => p.key))
@@ -45,7 +45,7 @@ async function call(fn, args) {
   return { ok: true, data }
 }
 
-export const createStaffRegisterSlice = (set, _get) => ({
+export const createStaffRegisterSlice = (set, get) => ({
   // What the signed-in staff member may do, as the database says (my_staff_access).
   // Nothing when they are not in the register or the read fails: the database
   // checks every permission again, so holding nothing is always the safe answer.
@@ -106,6 +106,22 @@ export const createStaffRegisterSlice = (set, _get) => ({
       return { ok: false, error: `Could not load the staff register: ${failed.error.message}` }
     }
     return { ok: true, people: (people.data ?? []).map(toPerson), staff: (staff.data ?? []).map(toStaff) }
+  },
+
+  // A new teacher: the record (faculty_state, used by the timetable) and their
+  // register row. staff_person_add checks the record is in faculty_state, so it
+  // runs only after the record's save has landed.
+  async addTeacher({ name, email = '' }) {
+    const clean = String(name ?? '').trim()
+    if (!clean) return { ok: false, error: 'Give the teacher a name.' }
+    const teacherId = get().addTimetableTeacher(clean, String(email ?? '').trim())
+    if (!teacherId) return { ok: false, error: 'Give the teacher a name.' }
+    await whenSaved()
+    const r = await call('staff_person_add', { p_name: clean, p_teacher_id: teacherId, p_eis: [] })
+    if (!r.ok) {
+      return { ok: false, teacherId, error: `${clean} is saved as a teacher but is Not in the register yet (${r.error}) Reload and add them from that list.` }
+    }
+    return { ok: true, teacherId, personId: r.data }
   },
 
   async addStaffPerson({ name, teacherId = null, eis = [] }) {

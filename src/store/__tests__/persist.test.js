@@ -611,3 +611,22 @@ describe('loadExamsFromSupabase', () => {
     expect(rangeMock).toHaveBeenNthCalledWith(2, PAGE, PAGE * 2 - 1)
   })
 })
+
+// whenSaved: resolves once every save queued so far has finished, so a caller
+// can act on what the database now holds (staff_person_add checks a new
+// teacher record is in faculty_state).
+describe('whenSaved', () => {
+  it('waits for the queued save', async () => {
+    const { persist, sb } = await freshPersist()
+    let release
+    sb.auth.getSession.mockReturnValue(new Promise(r => { release = r }))
+    persist.saveToSupabase({})
+    let done = false
+    persist.whenSaved().then(() => { done = true })
+    await Promise.resolve(); await Promise.resolve()
+    expect(done).toBe(false)
+    release({ data: { session: null } })
+    await persist.whenSaved()
+    expect(done).toBe(true)
+  })
+})
