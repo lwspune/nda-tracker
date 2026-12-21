@@ -6,6 +6,24 @@ A running list of actionable improvements surfaced during `/update-docs` runs an
 
 ---
 
+## 2026-12-21
+
+### The plain admin can still repoint a teacher record's email
+
+Teacher records live in `faculty_state.timetableTeachers[]`, which the plain admin login may write. The Staff page is superadmin-only, but nothing at the database stops a plain-admin tab (or a raw blob write) from changing a record's `email`. A teacher signs in by that email (`current_teacher_id()`), so whoever controls it controls whose permissions a sign-in gets. Fix: move teacher records out of the blob into a table with superadmin-only writes, or a trigger on `faculty_state` that refuses a changed `timetableTeachers[].email` from anyone but superadmin. Also listed in `SECURITY.md` → Known gaps.
+
+### Four of the six staff permissions are visibility gates only
+
+`fees` and `timetable` are enforced in the database (`is_fee_staff()`, `save_timetable()`). `hostel`, `reports`, `results` and `attendanceLogs` decide what the app shows; the tables behind them are `authenticated`. A staff sign-in without the permission could still read or write those rows through the API. Fix per permission when it matters: an RLS policy that asks `staff_has_permission(key)`.
+
+### Strip the dead `*Access` flags from teacher records
+
+`hostelAccess`, `timetableAccess`, `reportsAccess`, `resultsAccess`, `attendanceLogsAccess` and `feesAccess` were copied into the staff register on 2026-12-21 and nothing reads them now. Remove them from `faculty_state.timetableTeachers[]` in one guarded SQL write, then every open admin tab reloads ([[feedback_out_of_band_write_needs_client_reload]]). Low value; only to stop someone thinking they still work.
+
+### Admin is still defined by the absence of a role
+
+Any Supabase account created outside the Staff page (dashboard, script) is a full admin, because admin = no `app_metadata.role`. The Staff page now creates every staff login as `role='teacher'`, but the gap itself is unchanged. See `SECURITY.md` → Known gaps.
+
 ## 2026-12-20
 
 ### Fill Homework → Not done from the homework that wasn't handed in
@@ -28,7 +46,7 @@ Found while building the Teachers page, whose month view does skip them (`teache
 
 ### Suraj Gurav (LWS EMP11) is Faculty in EIS but has no teacher record
 
-The first staff pull (1 Nov – 8 Dec 2026) left him out: no `timetableTeachers` record matches his email or name, and he had no swipes in the range. If he teaches, add him in Settings → Teachers (with his EIS login email) and the next pull matches him by email; if he doesn't, nothing to do — the pull keeps listing him as unmatched. Also: Deepak Honrao is the only Faculty on APJSCH's EIS list and had no APJ swipes, so APJ school teachers are either not in EIS or not under Role = Faculty; worth a look before relying on the APJ side.
+The first staff pull (1 Nov – 8 Dec 2026) left him out: no `timetableTeachers` record matches his email or name, and he had no swipes in the range. If he teaches, add him on the Staff page (with his EIS login email) and the next pull matches him by email; if he doesn't, nothing to do — the pull keeps listing him as unmatched. Also: Deepak Honrao is the only Faculty on APJSCH's EIS list and had no APJ swipes, so APJ school teachers are either not in EIS or not under Role = Faculty; worth a look before relying on the APJ side.
 
 ### Staff attendance is pulled by hand
 
@@ -104,7 +122,7 @@ At 390px wide, the right edge of Timetable → Manage Subject Mappings runs off 
 
 ### Flag logins that have no role claim
 
-Admin is defined by the *absence* of `app_metadata.role`, so an account made outside Settings → Teachers is silently a full admin. `ashabadhe15@gmail.com` (a teacher) was one from 25 May until 2026-10-08: the 2026-09-10 move from `user_metadata` to `app_metadata` copied roles across, and her `user_metadata` never had one. Fix: a check (Settings → Teachers banner, or a test against a list query in `api/teacher-account.js`) naming every role-less account other than `official.lwspune@gmail.com`. Today that list is empty.
+Admin is defined by the *absence* of `app_metadata.role`, so an account made outside the Staff page (Settings → Teachers until 2026-12-21) is silently a full admin. `ashabadhe15@gmail.com` (a teacher) was one from 25 May until 2026-10-08: the 2026-09-10 move from `user_metadata` to `app_metadata` copied roles across, and her `user_metadata` never had one. Fix: a check (a Staff page banner, or a test against a list query in `api/teacher-account.js`) naming every role-less account other than `official.lwspune@gmail.com`. Today that list is empty.
 
 ### Timetable grid cells can't be reached by keyboard
 

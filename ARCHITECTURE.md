@@ -255,7 +255,7 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | Feature | Admin | Teacher | Student |
 |---|---|---|---|
 | Add/delete exams, re-upload, edit questions | ✓ | — | — |
-| Add exams + re-upload results/tags + offline marks / Edit marks (Exams page) | ✓ | only with the `results` permission (Settings → Teachers); any batch; never delete, send, scan or Refresh from bank | — |
+| Add exams + re-upload results/tags + offline marks / Edit marks (Exams page) | ✓ | only with the `results` permission (Staff page: role or extra); any batch; never delete, send, scan or Refresh from bank | — |
 | Daily Quiz page — author / publish / delete / Copy-link | ✓ | ✓ | — |
 | Daily Quiz Results dashboard | ✓ | ✓ | — |
 | Take a quiz (portal section or `?quiz=` link) | — | — | ✓ |
@@ -270,10 +270,10 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | Lecture log tab (Attendance page) | ✓ | — | — |
 | Filing board — filed vs outstanding (top of Lecture log tab) | ✓ | — | — |
 | `/school-attendance` — own-lecture capture | ✓ (empty unless the admin's email matches a teacher record) | ✓ | — |
-| `/hostel-mess-attendance` — warden/mess capture | ✓ (only if flagged) | ✓ only when `hostelAccess` is set on their teacher record | — |
-| "Hostel & Mess" sidebar item | — | ✓ only when `hostelAccess` is set | — |
+| `/hostel-mess-attendance` — warden/mess capture | — (not a staff sign-in) | ✓ only with the `hostel` permission (Staff page: role or extra) | — |
+| "Hostel & Mess" sidebar item | — | ✓ only with the `hostel` permission | — |
 | "My Lectures" sidebar item | — | ✓ | — |
-| Attendance → Homework → Not done (defaulter log + parent send) | ✓ | capture only, with `attendanceLogsAccess` | — |
+| Attendance → Homework → Not done (defaulter log + parent send) | ✓ | capture only, with the `attendanceLogs` permission | — |
 | Hostel & Mess tab — marking + reconciliation + chain (Attendance page, APJ boarders) | ✓ | — | — |
 | Send Late / Lecture-Miss / Homework notifications | ✓ | — | — |
 | Recent incidents strip (StudentView) | ✓ | ✓ | ✓ (portal) |
@@ -294,21 +294,22 @@ Component-level visibility is decided with `useMode()` — **never** `IS_READ_ON
 | Download exam PDF | ✓ | ✓ | — |
 | Toppers page | ✓ | ✓ | — |
 | Syllabus Tracker (view) | ✓ | ✓ | — |
-| Monthly Reports page (generate PDFs + ZIP) | ✓ | only with the `reports` permission (Settings → Teachers) | — |
-| Settings page (Branches / Batches / Teachers / NDA Weightage / Monitoring / WhatsApp / Mentorship) | ✓ | — | — |
+| Monthly Reports page (generate PDFs + ZIP) | ✓ | only with the `reports` permission (Staff page: role or extra) | — |
+| Settings page (Branches / Batches / NDA Weightage / Monitoring / WhatsApp / Mentorship) | ✓ | — | — |
 | WhatsApp flow switches (Settings → WhatsApp) — enforced server-side for every caller, the mentorship cron included | ✓ | — | — |
 | Mentorship nudge — dry-run preview / test send (Settings → Mentorship) | ✓ | — | — |
-| Teacher Feedback page (view + import) | superadmin only (admin without role claim: hidden + RLS-blocked) | — | — |
+| Teacher Feedback (view + import) — the Staff page's Feedback tab, no sidebar item since 2026-12-21 | superadmin only (admin without role claim: hidden + RLS-blocked) | — | — |
 | Fees page (reminders, call list, log) | superadmin only (admin without role claim: hidden, RLS returns nothing, send endpoint 403) | — | — |
-| Teachers page — every teacher: EIS in/out times, leave, daily lectures; Approve / Reject leave | superadmin only (admin without role claim: hidden + RLS-blocked) | — | — |
+| Staff page (sidebar **Staff**) — People, Org chart, Roles, Leave, Feedback tabs and a page per person: details, reports-to, role + extras, login, teacher record (add / edit / delete), EIS in/out times, leave, daily lectures | superadmin only (admin without role claim: an empty state + RLS-blocked; it can no longer add or edit teacher records, 2026-12-21) | — | — |
 | "My Page" sidebar item — own in/out times, own leave (apply / withdraw), own lectures | — | ✓ (own record only, by session email; RLS via `current_teacher_id()`) | — |
-| Timetable — edit cells, mappings, add new slots, notes, reorder batch tabs | ✓ | ✓ only when `timetableAccess` is set on their teacher record (saves via `save_timetable`) | — |
+| Timetable — edit cells, mappings, add new slots, notes, reorder batch tabs | ✓ | ✓ only with the `timetable` permission (saves via `save_timetable`) | — |
 | Timetable — create / rename / delete a timetable, retime or delete an existing slot | ✓ | — (refused by `save_timetable` too) | — |
 | Send Schedule email button | ✓ | — | — |
 | Sync teacher calendars (Timetable → Teacher Schedule) | ✓ | — | — |
-| Exam Schedule (add/edit/delete, status cycle) | ✓ | ✓ only when `timetableAccess` is set | — |
+| Exam Schedule (add/edit/delete, status cycle) | ✓ | ✓ only with the `timetable` permission | — |
 | Exam Schedule — send reminders | ✓ | — | — |
-| Staff permission switches (Settings → Teachers → Edit → Permissions) | ✓ | — | — |
+| Staff roles, per-person role + extras, staff logins (Staff page) | superadmin only (the plain admin can no longer grant permissions or touch logins, 2026-12-21) | — | — |
+| Non-teaching staff sign-in (accountant, managers: `role='teacher'`, no teacher record) | — | sees only the pages their permissions open (`PERMISSION_PAGES`), else "You have no pages yet" | — |
 | Exam Schedule (view) | ✓ | ✓ | — |
 | Sidebar | ✓ | ✓ | — |
 
@@ -336,8 +337,7 @@ The high-level code map is §6. This is the exhaustive file→purpose inventory 
 | `api/send-homework-pending.js` | Vercel serverless — verifies admin JWT, loops `students[]` from request body (each with `items[{subject, chapter, type}]`). **One Wabridge message per (student, item)** to student mobile **+ each `parentMobiles[]`**. Positional variables `[name, subject, chapter, typeLabel]` (matches the approved single-item template; no date var). `asciiClean` strips unicode dashes/newlines from free-text subject + chapter. Requires `WABRIDGE_HOMEWORK_TEMPLATE_ID` env. Skips students with empty items. Dev shim in `vite.config.js`. |
 | `api/send-exam-absence.js` | Vercel serverless — verifies admin JWT, loops `students[]` from request body. Sends to **both** the student's own mobile and every entry in `parentMobiles[]` (accountability — see decisions log). Wabridge variables `[name, examName]` (positional). `examName` is ASCII-sanitised (en-dash/em-dash → `-`, whitespace collapsed). Requires `WABRIDGE_EXAM_ABSENCE_TEMPLATE_ID` env. Dev shim in `vite.config.js`. |
 | `api/_flowGate.js` | The per-flow WhatsApp switch's server floor. `refuseIfFlowOff(client, key, res, {cron})` reads `faculty_state.data.whatsappFlows` and answers 409 `disabled:true` (person) / 200 `skipped:'disabled'` (cron) / 500 (read error), or returns false to proceed. Called by all seven send paths; dry runs and redirected test sends skip it. Underscore-prefixed, so not counted against the function cap. |
-| `api/teacher-account.js` | Vercel serverless — admin-only CRUD for Supabase auth users with `role='teacher'`. Single POST, action-routed (`list` / `create` / `delete` / `reset`). Verifies caller JWT via anon client and rejects `role='teacher'` callers (no privilege escalation). All admin.* calls use a service-role client; requires `SUPABASE_SERVICE_ROLE_KEY` in Vercel env. `create` uses `email_confirm: true` (instant-active, no Supabase email). Email lookups for delete/reset are case-insensitive via `listUsers()`. Dev shim in `vite.config.js`. |
-| `src/pages/Settings/TeachersTab.jsx` | Teachers tab + auth-account UI. Fetches `{action:'list'}` on mount → drives `🔐 has login` badges. Add Teacher form has optional "Also create a login account" checkbox + password (min 8). Per-row controls (admin only): `🔑 Create login` when no auth account, `🔄 Reset password` + `🗑 Delete login` when one exists. All login mutations re-fetch the list on success. |
+| `api/teacher-account.js` | Vercel serverless — **superadmin-only** (2026-12-21) CRUD for staff sign-ins (`role='teacher'`). Single POST, action-routed (`list` / `create` / `delete` / `reset`). Verifies caller JWT via anon client; refuses `role='teacher'` and the plain admin. `create` with `personId` makes a non-teacher's login and sets `staff_people.login_email` (rolls the user back if that row is not an unlinked register person); `delete` / `reset` reach only `role='teacher'` accounts (404 otherwise) and `delete` clears `login_email`. All admin.* calls use a service-role client; requires `SUPABASE_SERVICE_ROLE_KEY` in Vercel env. `create` uses `email_confirm: true` (instant-active, no Supabase email). Email lookups for delete/reset are case-insensitive via `listUsers()`. Dev shim in `vite.config.js`. |
 | `migrate_to_supabase.js` | One-time seed script: `faculty-data.json` → Supabase (needs `SUPABASE_SERVICE_ROLE_KEY`) |
 | `migrate_exams_to_supabase.js` | Re-runnable seed: exams + results → `exams`/`exam_results` tables. Falls back to Supabase JSONB if local file has 0 exams. Verifies row count after seed; `--cleanup` prints SQL only (run manually after verification) |
 | `migrate_students_to_supabase.js` | Re-runnable seed: `students_db.json` → 4 Supabase tables (upsert; drops dead `exams[]`) |
@@ -350,7 +350,7 @@ The high-level code map is §6. This is the exhaustive file→purpose inventory 
 | `src/store/slices/timetableSlice.js` | Timetable, slot, mapping, teacher CRUD |
 | `src/store/slices/configSlice.js` | Central branches[] + unified `renameBatch` / `deleteBatch` / `branchInUseBy` / `batchInUseBy` (renameBatch also fires `cascadeBatchRenameToSupabase` so `student_batches` + `exams.batch` stay aligned) + `setMonitorMobiles(list)` (replaces `monitorMobiles[]`, normalises to last-10-digits, dedupes, persists). |
 | `src/store/slices/batchSupabase.js` | `cascadeBatchRenameToSupabase(client, oldName, newName)` — fire-and-forget Supabase cascade for batch renames. Rewrites `student_batches.batch_name` (DELETE old + UPSERT new — PK is composite) and `exams.batch` (LIKE-narrow then exact-token replace via `getExamBatches` to avoid substring matches). No-op for empty/equal names or clientless calls. |
-| `src/pages/Settings/` | Admin-only Settings page (`SettingsPage`, `BranchesTab`, `BatchesTab`, `TeachersTab`, `NdaWeightageTab`, `MonitoringTab`, `MentorshipTab`) |
+| `src/pages/Settings/` | Admin-only Settings page (`SettingsPage`, `BranchesTab`, `BatchesTab`, `NdaWeightageTab`, `MonitoringTab`, `MentorshipTab`) |
 | `src/pages/Settings/MonitoringTab.jsx` | Edits `monitorMobiles[]` (WhatsApp-result monitoring numbers) via `setMonitorMobiles` — add/remove 10-digit chips, dup-guarded, empty list disables monitoring. See Settings page → Monitoring. |
 | `src/pages/Settings/MentorshipTab.jsx` | Admin control for the daily mentor nudge — calls `api/send-mentor-nudges` (admin JWT) with `{dryRun,force}` to preview today's picks per mentor, or `{redirectTo,force}` to send a non-destructive test. Also hosts `MenteeAssignments` (manage the roster: reassign/remove mentees + surface active students with no mentor). Renders the planned picks + endpoint log. See Settings page → Mentorship + Mentorship nudge section. |
 | `src/pages/Settings/WhatsAppTab.jsx` | Settings → WhatsApp. One card per `WHATSAPP_FLOWS` entry (what it sends, recipients, trigger, variable order, env var NAME) with an on/off switch writing `setWhatsappFlowEnabled`, and a Configured badge from `kind:'whatsapp-status'`. Shows *Status unknown* rather than *Not configured* when the probe cannot answer. |
@@ -428,11 +428,11 @@ The high-level code map is §6. This is the exhaustive file→purpose inventory 
 | `src/lib/teachers/pullReport.js` | `describePlan(plan, {apply, teachers})` → the dry-run / save report as lines (teachers, staff, problems, the `--link` hint) |
 | `src/lib/teachers/teacherMonth.js` | The Teachers page's month: `buildTeacherMonth` (per-day status: in-out / in-only / leave / sunday / holiday / no-punch / not-pulled), `summarizeMonth`, `teacherBranchBatches`, `teacherHoliday`, `validateLeaveRequest` + the `LEAVE_*` limits the SQL repeats |
 | `src/lib/staff/register.js` | The staff register as a tree, pure: `describePeople` (live teacher name, EIS role + branches), `buildOrgTree` (each person once, loops broken not followed), `reportsBelow`, `managerOptions` (active, never self or anyone below), `directReportCounts`, `missingFromRegister` (teacher records + `groupStaff` of unlinked EIS rows). The rules themselves are the `staff_people_guard` trigger |
-| `src/store/slices/staffRegisterSlice.js` | Session-only `loadStaffRegister` (people + EIS rows with `person_id`), `addStaffPerson`, `updateStaffPerson` → `staff_person_add/update`. Nothing persisted |
-| `src/pages/Settings/StaffTab.jsx` | Settings → Staff (superadmin only): the org chart as a nested list, a *Reports to* picker per person that saves at once, Edit for designation / status (and name, not for teachers), *Not in the register yet* with Add all, and add-by-name |
+| `src/store/slices/staffRegisterSlice.js` | Session-only `loadStaffRegister` (people + EIS rows with `person_id`, role, extras, login email), `addStaffPerson`, `updateStaffPerson` → `staff_person_add/update`; `loadStaffRoles` / `saveStaffRole` / `deleteStaffRole` / `setStaffPersonAccess` → `staff_role_*` / `staff_person_set_access`; `addTeacher` (teacher record, then waits for the blob save via `persist.whenSaved()`, then the register row); `loadStaffAccess` → `my_staff_access()` into `staffAccess` (in `DEFAULTS`, never persisted) and `persist.setStaffGrants`. Nothing persisted |
+| `src/lib/staffPermissions.js` | `STAFF_PERMISSIONS` (the six keys; the DB CHECKs hold the same list, pinned by its test), `hasPermission(access, key)`, `PERMISSION_PAGES` + `pagesOpenedBy` (which page each key opens for a non-teacher), `TIMETABLE_EDIT_KEYS` |
 | `src/lib/teachers/staffGroups.js` | `groupStaff(staff)` → one entry per person (`{key, name, roles, members[]}`): same name with titles ignored, never two rows of one branch. Display only |
 | `src/store/slices/teacherAttendanceSlice.js` | Session-only reads (`loadTeacherMonth`, `loadPendingTeacherLeaves`, and for staff `loadStaffList`, `loadStaffMonth({members, from, to})` — one person across every branch + code) and the leave RPCs (`applyTeacherLeave`, `cancelTeacherLeave`, `decideTeacherLeave`). Never calls `_save()`; nothing persisted |
-| `src/pages/Teachers/` | `index.jsx` (superadmin list ↔ one teacher; teacher mode = own record via `findTeacherByEmail`), `TeacherList` (teachers, then "Other staff", one card per person), `TeacherView`, `StaffView` (one staff member, every branch they are on: in/out month only), `AttendanceSection` (month table + leave list; takes `teacher` or `staff` = a `groupStaff` entry), `ApplyLeaveModal`, `LecturesSection` (a day's periods, filed or not) |
+| `src/pages/Teachers/` | The Staff page (2026-12-21). `index.jsx` (superadmin → `StaffHome`; plain admin → empty state; teacher mode = own record via `findTeacherByEmail` → `TeacherView`), `StaffHome` (tabs People / Org chart / Roles / Leave / Feedback, one `reload()`; a selected person → `PersonView`), `PeopleTab` (teachers, other staff, Not in the register yet, add a teacher with an optional login, add a person, Staff link), `OrgChartTab` (tree + Reports-to picker), `RolesTab` (one fieldset per role: rename, permissions, delete, add), `LeaveTab` (pending leave, Approve / Reject), `PersonView` (details form, then `AccessCard` — role, extras, login create / reset / delete — `TeacherRecordCard` — edit / delete the teacher record — then lectures + attendance), `staffLogin.js` (`callStaffLogin`), `AttendanceSection` (month table + leave list; takes `teacher` or `staff` = a `groupStaff` entry), `ApplyLeaveModal`, `LecturesSection` (a day's periods, filed or not) |
 | `scripts/staff-attendance/save.js` | `npm run staff:save -- <pull.json> [--apply] [--link=…]` — dry run by default; `--apply` calls `teacher_attendance_replace` per teacher+branch and `staff_attendance_replace` per staff member with the service role, and stores new EIS links. Procedure: `.claude/skills/staff-attendance/SKILL.md` |
 | `src/pages/TeacherFeedback/ImportFeedbackModal.jsx` | Upload Form export → `parseFeedbackExcel` → block→teacher mapping (datalist from `timetableTeachers`) + cycle/branch → preview → `importTeacherFeedback`. |
 | `src/pages/Attendance/HomeworkLogTab.jsx` | Attendance → Homework → **Not done** view (admin; capture-only for a teacher with `attendanceLogsAccess`): date+batch pickers, add-item form (subject datalist + free-text chapter + HW/Notes checkboxes), per-item cards (`Mark pending` → `MarkDefaultersModal`), `Open items` resolve list. Send button: first-send / `Notify N pending` / `✓ All N notified · Resend all` from `homeworkSendHistory[…].notifiedItemKeys` (pending = students with ≥1 un-notified open item). Sends only unresolved items. |

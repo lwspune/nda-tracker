@@ -26,9 +26,9 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 | **Fees (superadmin-only)** | `student_fee_plans`, `fee_installments`, `fee_payments` · `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes` | 0 + 0 + 0 (2026-09-10) · reminders tables new 2026-12-16 |
 | **Teachers page (superadmin + own row)** | `teacher_attendance`, `teacher_attendance_pulls`, `teacher_eis_links`, `teacher_leaves` | 45 + 6 + 6 + 0 (new 2026-12-08) |
 | **Other staff (superadmin-only)** | `staff_members`, `staff_attendance`, `staff_attendance_pulls` | new 2026-12-19, §12b |
-| **Staff register (superadmin-only)** | `staff_people` | 31 (new 2026-12-21, §12c) |
+| **Staff register (superadmin-only)** | `staff_people`, `staff_roles` | 31 + 5 (new 2026-12-21, §12c) |
 
-47 tables (live count, 2026-12-21). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27), plus the **Teachers page** tables (superadmin reads all, a teacher reads only their own rows; no browser writes — 2026-12-08, §12). `teacher_calendar_blocks` has no public policy (service-role only).
+48 tables (live count, 2026-12-21). All RLS-enabled except `student_logins` — see warning below. **Role-restricted policies:** `teacher_feedback` **and the three fee tables** (superadmin-only, read+write — keyed on `app_metadata.role`, never the self-editable `user_metadata`, since 2026-09-10) plus `faculty_state` (**writes** denied to `role='teacher'`, reads open — 2026-07-27), plus the **Teachers page** tables (superadmin reads all, a teacher reads only their own rows; no browser writes — 2026-12-08, §12). `teacher_calendar_blocks` has no public policy (service-role only).
 
 ---
 
@@ -44,10 +44,10 @@ Column-level reference. For *how* the app uses this data (load/save paths, dual-
 
 **Stripped from `data`:** `exams` (Phase 5), `savedInsights` (Phase 6). Re-introducing either field would double-write and drift from the normalised tables.
 
-**Teacher-record permission flags** (`timetableTeachers[]`): `hostelAccess` and `timetableAccess`. Both are booleans, honoured only when literally `true`. The list of permissions lives in `src/lib/staffPermissions.js`.
+**Teacher-record permission flags are dead (2026-12-21).** `timetableTeachers[]` records may still carry `hostelAccess`, `timetableAccess`, `reportsAccess`, `resultsAccess`, `attendanceLogsAccess`, `feesAccess`. Nothing reads them: they were copied once into the staff register (role + extras, §12c), and every check now asks `staff_has_permission(key)`. A cleanup may strip them from the blob; until then, switching one on does nothing.
 
 **`public.save_timetable(p_patch jsonb, p_known_version timestamptz) → timestamptz`** (2026-10-08). `SECURITY DEFINER`, `search_path=''`, `EXECUTE` granted to `authenticated` only. The only path by which a teacher can write to this row.
-- **Who:** a `role='teacher'` caller whose live teacher record has `timetableAccess: true`.
+- **Who:** a `role='teacher'` caller for whom `staff_has_permission('timetable')` is true (their role or extras in the staff register, §12c; until 2026-12-21 it read `timetableAccess` on the teacher record).
 - **What:** merges `p_patch` into `data`. Keys are limited to `timetables`, `timetableMappings` and `examSchedules`.
 - **Returns:** the new `updated_at`; the unchanged one for a no-op; **NULL** when `p_known_version` doesn't match (lost race).
 - **Raises:** `42501` when the caller isn't permitted. `22023` for a change it refuses: a key outside the list, a timetable added, removed, renamed or re-branched, or an existing slot retimed or deleted.
@@ -653,7 +653,7 @@ Attached to the **student, not the plan**: the receipts export names the payer b
 
 ### Reminders: `fee_imports`, `fee_dues`, `fee_reminders`, `fee_call_notes` (2026-12-16)
 
-Migration `20261216120000_fee_dues_and_reminders.sql`. Same `fees_superadmin_all` policy on each. **Fee collection staff** (`20261216150000_fee_staff_access.sql`): `fees_staff_read` (select) on all four, and `fees_staff_note` (insert on `fee_call_notes`, `created_by` must equal the JWT email), both through `is_fee_staff()` — a `role='teacher'` session whose teacher record in the live `faculty_state` row carries `feesAccess = true`. Walkthrough: [`FLOWS.md`](./FLOWS.md) → Fee reminders.
+Migration `20261216120000_fee_dues_and_reminders.sql`. Same `fees_superadmin_all` policy on each. **Fee collection staff** (`20261216150000_fee_staff_access.sql`): `fees_staff_read` (select) on all four, and `fees_staff_note` (insert on `fee_call_notes`, `created_by` must equal the JWT email), both through `is_fee_staff()` — a `role='teacher'` session for which `staff_has_permission('fees')` is true (role or extras in the staff register, §12c; until 2026-12-21 it read `feesAccess` on the teacher record in `faculty_state`). That covers non-teaching staff with their own login, such as the accountant. Walkthrough: [`FLOWS.md`](./FLOWS.md) → Fee reminders.
 
 **`fee_dues` — what each student still owes, today.** One row per `(lws_id, due_date)` (UNIQUE), `amount > 0`, `eis_branch`, `import_id` → `fee_imports`. A **snapshot**, replaced whole by every import. It is built from both EIS due reports (Over Due + EMI, exported with All Data), which list every outstanding instalment of every student who still owes; a student who has paid off is in neither file, so a whole replace is correct here, unlike the agreed schedule above, which must be replaced only for the reg numbers present. The two reports never share an instalment (checked 2026-12-16: 0 of 605). Two instalments on one day are summed.
 
@@ -742,7 +742,7 @@ Kept apart from `teacher_attendance` on purpose: a teacher is a `timetableTeache
 
 ### `staff_members` — one row per employee the pull has seen
 
-PK `(branch, emp_code)` · `name` (NOT NULL, non-blank) · `role` (EIS's Role, nullable) · `updated_at` · `person_id` (uuid, nullable, FK → `staff_people`, 2026-12-21). `name` and `role` are EIS's, refreshed by every pull; the pull never touches `person_id`, so a new employee arrives unlinked and shows under *Not in the register yet* in Settings → Staff.
+PK `(branch, emp_code)` · `name` (NOT NULL, non-blank) · `role` (EIS's Role, nullable) · `updated_at` · `person_id` (uuid, nullable, FK → `staff_people`, 2026-12-21). `name` and `role` are EIS's, refreshed by every pull; the pull never touches `person_id`, so a new employee arrives unlinked and shows under *Not in the register yet* on the Staff page.
 
 ### `staff_attendance` — one row per (employee, day) with at least one swipe
 
@@ -764,12 +764,12 @@ PK `(branch, emp_code, date)`, FK `(branch, emp_code)` → `staff_members`. `pun
 
 ## 12c. Staff register — who works here and who they report to (2026-12-21)
 
-One row per person, whichever list they come from, with the person they report to. Assigned by hand in **Settings → Staff** (superadmin). Migration `20261221100000_staff_register.sql`; behaviour check `supabase/tests/staff_register.sql` (one rolled-back DO block, ends `STAFF_REGISTER_CHECKS_PASSED`).
+One row per person, whichever list they come from, with the person they report to. Assigned by hand on the **Staff page** (sidebar Staff, superadmin; was Settings → Staff until 2026-12-21). Migration `20261221100000_staff_register.sql`; behaviour check `supabase/tests/staff_register.sql` (one rolled-back DO block, ends `STAFF_REGISTER_CHECKS_PASSED`).
 
 Why a table of its own: teachers are `timetableTeachers[]` records in the JSONB blob and other staff are `staff_members` rows keyed per branch, so neither list can hold a reporting line that crosses to the other. A person links to **at most one** of them: a teacher record (`teacher_id`), **or** one or more `staff_members` rows (`staff_members.person_id`, so someone EIS lists at both branches is one person), **or** neither (e.g. a director who is in no system).
 
 - **Superadmin-only read.** `SELECT` to `authenticated`, policy `app_metadata.role = 'superadmin'`; teachers and the plain admin read nothing.
-- **No browser writes.** Only `staff_person_add` / `staff_person_update` write (superadmin, else 42501).
+- **No browser writes.** Only `staff_person_add` / `staff_person_update` / `staff_person_set_access` write (superadmin, else 42501), plus the login endpoint (`api/teacher-account.js`, service role), which sets and clears `login_email`.
 - **The tree rules are a trigger** (`staff_people_guard`, BEFORE INSERT/UPDATE, under one advisory lock so two edits cannot together make a loop), so they bind every writer, the service role included: nobody reports to themselves; no chain loops; a **new** reporting line must point at a person who exists and is active; nobody is marked `left` while an active person reports to them. A `left` person keeps their line as history and can still be edited.
 - **Seeded by the migration:** one person per teacher record (21) and one per EIS person (10 — Rohit Mahajan, Shreepad Kulkarni and Monika Negi each hold one code per branch). EIS rows were grouped by the same rule as `groupStaff()`. Reporting lines start empty.
 
@@ -783,9 +783,25 @@ Why a table of its own: teachers are `timetableTeachers[]` records in the JSONB 
 | `teacher_id` | text UNIQUE | `timetableTeachers[].id` (no FK: lives in JSONB) |
 | `reports_to` | uuid | FK → `staff_people(id)`; CHECK `<> id` |
 | `status` | text NOT NULL | `active` (default) / `left` |
+| `role_id` | text | FK → `staff_roles(id)`; nullable (no role). 2026-12-21 |
+| `extra_permissions` | text[] NOT NULL | default `{}`; CHECK ⊆ the six permission keys. What a person holds = role's permissions ∪ these. 2026-12-21 |
+| `login_email` | text UNIQUE | Sign-in for someone who is **not** a teacher (accountant, managers). Lower-cased by the `staff_people_login_guard` trigger, which also refuses it on a teacher row (a teacher signs in with their teacher record's email) and refuses an email that belongs to a teacher record. 2026-12-21 |
 | `created_at`, `updated_at` | timestamptz | `updated_at` set by the trigger |
 
 Index `(reports_to)`; `staff_members (person_id)`.
+
+### `staff_roles` — named bundles of permissions (2026-12-21)
+
+Migration `20261221120000_staff_roles.sql`; behaviour check `supabase/tests/staff_roles.sql` (rolled back, ends `STAFF_ROLES_CHECKS_PASSED`). Roles are data, edited by superadmin on the Staff page → Roles tab, not code. Every staff sign-in, teacher or not, still carries `app_metadata.role='teacher'`: roles here decide **pages and permissions**, never the auth role.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | text PK | CHECK `^[a-z][a-z0-9_]{1,30}$` (the app derives it from the name) |
+| `name` | text NOT NULL UNIQUE | 1–40 chars |
+| `permissions` | text[] NOT NULL | default `{}`; CHECK ⊆ `hostel, timetable, reports, results, attendanceLogs, fees` (pinned to `src/lib/staffPermissions.js` by its test) |
+| `created_at`, `updated_at` | timestamptz | |
+
+Seeded: Teacher (none), Coordinator (results, attendanceLogs, timetable), Warden (hostel), Accountant (fees), Office (reports, attendanceLogs). The migration gave every teacher-linked person role Teacher plus, as extras, exactly the teacher-record switches that were on, so nobody gained or lost anything.
 
 ### Functions
 
@@ -793,6 +809,13 @@ Index `(reports_to)`; `staff_members (person_id)`.
 |---|---|---|
 | `staff_person_add(p_name, p_teacher_id, p_eis)` | superadmin | Adds a person linked to a teacher record **or** to EIS rows (`[{branch, emp_code}]`, each must exist and be unlinked) **or** neither; both → 22023. Unknown teacher record → 22023; one already in the register → 23505. Returns the id |
 | `staff_person_update(p_id, p_name, p_designation, p_reports_to, p_status)` | superadmin | Replaces the editable fields; the trigger's rules answer 22023 |
+| `staff_person_set_access(p_id, p_role_id, p_extras)` | superadmin | Sets one person's role (NULL = none) and extras; unknown role or key → 22023 |
+| `staff_role_save(p_id, p_name, p_permissions)` | superadmin | Adds or replaces a role; id `^[a-z][a-z0-9_]{1,30}$`, name 1–40 and unique, keys from the list |
+| `staff_role_delete(p_id)` | superadmin | Refuses (22023) while anyone holds the role |
+| `current_staff_person_id()` | any signed-in | The caller's person id, or NULL. Only a `role='teacher'` session qualifies: a teacher through `current_teacher_id()`, anyone else through `login_email` = JWT email. A no-role (admin) account never does |
+| `my_staff_access()` | any signed-in | `{personId, teacherId, name, status, permissions}` for the caller, or NULL. Someone who has left gets `permissions: []`. The app's only read of permissions (`loadStaffAccess`) |
+| `staff_has_permission(p_key)` | any signed-in | The one check. Read by `is_fee_staff()` and `save_timetable()` |
+| `staff_person_permissions(p_person)` | internal | Role ∪ extras for an active person, else `{}`; no grant to `authenticated` |
 
 `SECURITY DEFINER`, `search_path = ''`.
 
@@ -829,6 +852,7 @@ Index `(reports_to)`; `staff_members (person_id)`.
   teacher_calendar_blocks ← no FKs (teacher_id is text; lives in faculty_state JSONB)
   mentor_nudges (event log) ← no FKs (flat append-only; teacher_id/lws_id are text)
   teacher_attendance, teacher_attendance_pulls, teacher_eis_links, teacher_leaves ← no FKs (teacher_id lives in faculty_state JSONB)
+  staff_roles (id) ──── staff_people.role_id
   staff_people (id) ──┬── staff_people.reports_to (self FK)
                       └── staff_members.person_id
   staff_members (branch, emp_code)
@@ -859,7 +883,8 @@ Index `(reports_to)`; `staff_members (person_id)`.
 | **`teacher_attendance`, `teacher_attendance_pulls`, `teacher_leaves`** | ✓ | **Read only, superadmin or own** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin' OR teacher_id = current_teacher_id())`. No write policy and no write grant: leave goes through `teacher_leave_*`, the pull through the service-role-only `teacher_attendance_replace`. A plain admin (no role claim) reads nothing. See §12. |
 | **`teacher_eis_links`** | ✓ | **No grant to anon/authenticated** — the save script (service role) only. |
 | **`staff_members`, `staff_attendance`, `staff_attendance_pulls`** | ✓ | **Read only, superadmin only** — `SELECT` to authenticated `USING (app_metadata.role = 'superadmin')`; teachers and the plain admin read nothing. Written only by the service-role-only `staff_attendance_replace`. See §12b. |
-| **`staff_people`** | ✓ | **Read only, superadmin only** — same predicate. Written only through `staff_person_add` / `staff_person_update` (superadmin); the tree rules are the `staff_people_guard` trigger. See §12c. |
+| **`staff_people`** | ✓ | **Read only, superadmin only** — same predicate. Written only through `staff_person_add` / `staff_person_update` / `staff_person_set_access` (superadmin) and the login endpoint's service role (`login_email`); the tree and login rules are the `staff_people_guard` and `staff_people_login_guard` triggers. A staff member reads their own access through `my_staff_access()`, never the table. See §12c. |
+| **`staff_roles`** | ✓ | **Read only, superadmin only** — same predicate. Written only through `staff_role_save` / `staff_role_delete` (superadmin). See §12c. |
 | **`teacher_calendar_blocks`** | ✓ | **No public policy** — anon/authenticated denied; only the service-role client (`api/sync-calendar.js`) reaches it. |
 | `mentor_assignments`, `mentor_nudges` | ✓ | Authenticated only (`faculty_rw`). The cron send path reads/writes via the service-role client (no user session). |
 | `student_logins` | ✓ | **Authenticated read only** (`authenticated can read`). Deliberately **no insert policy** — the sole writer is `api/student-login.js` via the service role, which bypasses RLS. Fixed 2026-08-11. |
