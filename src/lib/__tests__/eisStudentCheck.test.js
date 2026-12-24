@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS, addedByName, planBlocks, MAX_AUTO_BLOCK,
+  parseEisStudentList, compareEisStudents, TRACKER_BRANCH_FOR_EIS, addedByName, planBlocks, MAX_AUTO_BLOCK, KEEP_ACTIVE_DESPITE_EIS,
   TRACKER_BATCH_FOR_EIS, trackerBatchForEis, planMoves, MAX_AUTO_MOVE,
 } from '../eisStudentCheck'
 
@@ -181,7 +181,7 @@ describe('planBlocks — the daily automatic block', () => {
 
   it(`blocks everyone who left in EIS, up to ${10} at once`, () => {
     expect(MAX_AUTO_BLOCK).toBe(10)
-    expect(planBlocks(left(3))).toEqual({ block: ['L0', 'L1', 'L2'], held: [] })
+    expect(planBlocks(left(3))).toEqual({ block: ['L0', 'L1', 'L2'], held: [], kept: [] })
     expect(planBlocks(left(10)).block).toHaveLength(10)
   })
 
@@ -193,6 +193,43 @@ describe('planBlocks — the daily automatic block', () => {
 
   it('lets the owner pass the cap explicitly', () => {
     expect(planBlocks(left(11), { allowMany: true }).block).toHaveLength(11)
+  })
+})
+
+// The owner keeps some students active whatever EIS says (24 Dec 2026). Only the owner adds
+// or removes someone here.
+describe('planBlocks — the owner\'s exceptions', () => {
+  const left = (...ids) => ids.map((lwsId) => ({ lwsId }))
+
+  it('holds exactly the students the owner named on 24 Dec 2026', () => {
+    expect(Object.keys(KEEP_ACTIVE_DESPITE_EIS).sort()).toEqual(['LWS-384', 'LWS-482'])
+    for (const why of Object.values(KEEP_ACTIVE_DESPITE_EIS)) expect(why).toMatch(/\S/)
+  })
+
+  it('never blocks an exception, and lists them as kept', () => {
+    const r = planBlocks(left('LWS-482', 'L1', 'LWS-384'))
+    expect(r.block).toEqual(['L1'])
+    expect(r.kept).toEqual(['LWS-482', 'LWS-384'])
+    expect(r.held).toEqual([])
+  })
+
+  it('does not count an exception towards the at-once cap', () => {
+    const ten = Array.from({ length: 10 }, (_, i) => `L${i}`)
+    const r = planBlocks(left(...ten, 'LWS-482', 'LWS-384'))
+    expect(r.block).toEqual(ten)
+    expect(r.held).toEqual([])
+  })
+
+  it('keeps an exception out of the held list too, when the cap stops everyone else', () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => `L${i}`)
+    const r = planBlocks(left(...eleven, 'LWS-482'))
+    expect(r.block).toEqual([])
+    expect(r.held).toEqual(eleven)
+    expect(r.kept).toEqual(['LWS-482'])
+  })
+
+  it('does not block an exception even when the owner passes the cap', () => {
+    expect(planBlocks(left('LWS-482', 'L1'), { allowMany: true }).block).toEqual(['L1'])
   })
 })
 

@@ -24,10 +24,21 @@ export function addedByName(eisName) {
 // More than this many at once is what a misread file looks like (a shifted CSV flagged 41),
 // so then nobody is blocked and they are listed for the owner instead.
 export const MAX_AUTO_BLOCK = 10
+
+// Students the owner keeps active whatever EIS says (24 Dec 2026): never blocked by the daily
+// run, never counted towards the cap, listed as kept so they stay visible. Only the owner adds
+// or removes someone here; the Students page's Block control still works on them.
+export const KEEP_ACTIVE_DESPITE_EIS = {
+  'LWS-482': 'owner\'s exception, 24 Dec 2026 (left in EIS on 22 Dec 2026)',
+  'LWS-384': 'owner\'s exception, 24 Dec 2026 (left in EIS on 25 Sep 2026)',
+}
+
 export function planBlocks(leftButActive, { allowMany = false } = {}) {
-  const ids = leftButActive.map((s) => s.lwsId)
-  if (ids.length > MAX_AUTO_BLOCK && !allowMany) return { block: [], held: ids }
-  return { block: ids, held: [] }
+  const all = leftButActive.map((s) => s.lwsId)
+  const kept = all.filter((id) => Object.hasOwn(KEEP_ACTIVE_DESPITE_EIS, id))
+  const ids = all.filter((id) => !Object.hasOwn(KEEP_ACTIVE_DESPITE_EIS, id))
+  if (ids.length > MAX_AUTO_BLOCK && !allowMany) return { block: [], held: ids, kept }
+  return { block: ids, held: [], kept }
 }
 
 const NOT_A_STUDENT_LIST =

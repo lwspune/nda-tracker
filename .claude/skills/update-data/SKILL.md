@@ -103,7 +103,12 @@ EIS but is Active here would still get fee reminders.
      most 10 at once: more than that blocks **nobody** and prints `NOT BLOCKED`,
      because a misread file looks exactly like that. Then check the files and ask
      the owner, naming the count and the students; only on a yes, run again with
-     `--allow-many`.
+     `--allow-many`. **Except** the students in `KEEP_ACTIVE_DESPITE_EIS`
+     (`src/lib/eisStudentCheck.js`): the owner keeps them active whatever EIS says
+     (24 Dec 2026). They are never blocked, never counted towards the 10, and
+     printed as `kept active (owner's exception)`. Only the owner adds or removes
+     someone there; a student the owner says not to block goes on that list, and is
+     unblocked by hand (back to `Active`).
    - **moves** every student EIS lists under the other branch, or whose tracker
      batch belongs to the other branch (owner's OK, 2026-12-20): branch set to
      EIS's, the other-branch batches swapped for the tracker batch EIS names, and

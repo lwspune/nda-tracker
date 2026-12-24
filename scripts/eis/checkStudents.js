@@ -109,8 +109,12 @@ for (const [b, list] of Object.entries(lists)) {
 }
 const withAddedBy = Object.values(lists).flat().filter(s => s.addedBy).length
 console.log(`Added by: ${dry ? `would update ${r.addedByUpdates.length}` : `updated ${copied}`} students (${withAddedBy} in the files name someone)`)
-console.log(`\nLeft in EIS, active here (blocked automatically): ${r.leftButActive.length}`)
-if (r.leftButActive.length) console.log(ids(r.leftButActive, x => `  (${x.signals.join(', ')})`))
+const plan = planBlocks(r.leftButActive, { allowMany })
+const keptSet = new Set(plan.kept)
+const toBlock = r.leftButActive.filter(x => !keptSet.has(x.lwsId))
+console.log(`\nLeft in EIS, active here (blocked automatically): ${toBlock.length}`)
+if (toBlock.length) console.log(ids(toBlock, x => `  (${x.signals.join(', ')})`))
+if (plan.kept.length) console.log(`Left in EIS, kept active (owner's exception): ${plan.kept.join(', ')}`)
 console.log(`Active in EIS, blocked here: ${r.activeButBlocked.length}  (report only)`)
 if (r.activeButBlocked.length) console.log(ids(r.activeButBlocked, x => `  tracker ${x.status}`))
 const notMoved = r.branchDiffers.filter(x => !planned.has(x.lwsId))
@@ -156,7 +160,6 @@ if (moves.held.length) {
   console.log('\nMoved: 0')
 }
 
-const plan = planBlocks(r.leftButActive, { allowMany })
 if (plan.held.length) {
   console.log(`\nNOT BLOCKED: ${plan.held.length} students would be blocked at once (more than ${MAX_AUTO_BLOCK}).`)
   console.log('That is what a misread or wrong file looks like. Check the files; block them only on the owner\'s word (--allow-many).')
