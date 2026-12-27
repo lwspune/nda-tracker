@@ -1,0 +1,142 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+
+let mockStore
+vi.mock('../../../store/useStore', () => ({ default: selector => selector(mockStore) }))
+
+import WrittenTestsCard from '../WrittenTestsCard'
+import UploadWrittenTestModal from '../UploadWrittenTestModal'
+import ReviewWrittenTestModal from '../ReviewWrittenTestModal'
+
+const test = (over = {}) => ({
+  id: 'wt_1', name: 'Unit test 3', date: '2026-12-20', subject: 'Physics', batch: 'NDA A', maxMarks: 5,
+  status: 'graded', createdBy: 't@x.in', scheme: { questions: [], choices: [] }, paperFiles: [], ...over,
+})
+
+beforeEach(() => {
+  mockStore = {
+    writtenTests: [], exams: [], studentProfiles: {}, writtenTestDetail: {},
+    loadWrittenTests: vi.fn(), deleteWrittenTest: vi.fn(async () => ({ ok: true })),
+    approveWrittenTest: vi.fn(async () => ({ ok: true })), createWrittenTest: vi.fn(async () => ({ ok: true, id: 'wt_9' })),
+    loadWrittenTestDetail: vi.fn(), decideQuestion: vi.fn(async () => ({ ok: true })),
+    setSheetTotal: vi.fn(async () => ({ ok: true })), sendBackWrittenTest: vi.fn(async () => ({ ok: true })),
+  }
+})
+
+describe('WrittenTestsCard', () => {
+  it('shows a teacher only their own tests, with the action each status allows', () => {
+    mockStore.writtenTests = [
+      test(),
+      test({ id: 'wt_2', name: 'Waiting one', status: 'waiting' }),
+      test({ id: 'wt_3', name: 'Approved one', status: 'approved' }),
+      test({ id: 'wt_4', name: 'Someone else', createdBy: 'o@x.in' }),
+    ]
+    render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[{ key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' }]} />)
+    expect(screen.queryByText('Someone else')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Review marks' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Delete Waiting one' })).toBeTruthy()
+    expect(screen.getByText('Approved: results not recorded yet')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Record results' }))
+    expect(mockStore.approveWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_3' }), { mode: 'teacher', email: 't@x.in', rerecord: true })
+  })
+
+  it('shows an admin every test', () => {
+    mockStore.writtenTests = [test({ createdBy: 'o@x.in' })]
+    render(<WrittenTestsCard mode="admin" email="a@x.in" targets={[]} />)
+    expect(screen.getByText('Unit test 3')).toBeTruthy()
+  })
+})
+
+describe('UploadWrittenTestModal', () => {
+  const targets = [{ key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' }]
+  beforeEach(() => {
+    mockStore.studentProfiles = {
+      Asha: { name: 'Asha', lwsId: 'L1', batches: ['NDA A'] },
+      Ravi: { name: 'Ravi', lwsId: 'L2', batches: ['NDA A'] },
+      Neel: { name: 'Neel', lwsId: '', batches: ['NDA A'] },
+    }
+  })
+  const pdf = name => new File(['x'], name, { type: 'application/pdf' })
+
+  it('sends only once every student has a sheet or is absent, and leaves out a student with no LWS ID', async () => {
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSaved={() => {}} />)
+    expect(screen.getByText(/Neel/).textContent).toMatch(/no LWS ID/i)
+    expect(screen.queryByLabelText('Answer sheet for Neel')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unit test 3' } })
+    fireEvent.change(screen.getByLabelText('Max marks'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText(/Question paper/), { target: { files: [pdf('qp.pdf')] } })
+    fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
+    const send = screen.getByRole('button', { name: 'Send to PYQ Vault' })
+    expect(send.disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Ravi was absent'))
+    expect(send.disabled).toBe(false)
+    fireEvent.click(send)
+    await waitFor(() => expect(mockStore.createWrittenTest).toHaveBeenCalled())
+    const arg = mockStore.createWrittenTest.mock.calls[0][0]
+    expect(arg.form).toMatchObject({ name: 'Unit test 3', subject: 'Physics', batch: 'NDA A', maxMarks: '20' })
+    expect(arg.roster.map(s => s.lwsId)).toEqual(['L1', 'L2'])
+    expect([...arg.absentIds]).toEqual(['L2'])
+    expect(arg.sheets.L1).toHaveLength(1)
+  })
+})
+
+describe('ReviewWrittenTestModal', () => {
+  const grade = over => ({
+    lwsId: 'L1', position: 1, label: '1', maxMarks: 3, aiOutcome: 'scored', aiAwarded: 2, outcome: 'scored', awarded: 2,
+    earned: 'Correct formula', missing: 'Unit missing', checkThis: null, decision: null, teacherComment: null, studentNote: null, ...over,
+  })
+  const detail = (grades, sheet = {}) => ({
+    sheets: [{ lwsId: 'L1', name: 'Asha', absent: false, graded: true, markedPages: 0, manualTotal: null, unreadableReason: null, pagesDeletedAt: null, ...sheet }],
+    grades: { L1: grades }, scores: {}, pageUrls: {},
+  })
+
+  it('accepts PYQ Vault\'s marks as they are', async () => {
+    mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByText('Correct formula')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    await waitFor(() => expect(mockStore.decideQuestion).toHaveBeenCalledWith('wt_1', expect.objectContaining({ label: '1' }), { awarded: 2, comment: '', note: '' }))
+  })
+
+  it('asks why when the marks change, and blocks approval until every question is reviewed', () => {
+    mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.queryByLabelText('Why you changed Q.1')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Marks for Q.1'), { target: { value: '3' } })
+    expect(screen.getByLabelText('Why you changed Q.1')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save change' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Approve and record results' }).disabled).toBe(true)
+    expect(screen.getByText(/still to review/)).toBeTruthy()
+  })
+
+  it('approves once every question is decided', async () => {
+    const onClose = vi.fn()
+    mockStore.writtenTestDetail = { wt_1: detail([grade({ decision: 'accepted' })]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={onClose} />)
+    const approve = screen.getByRole('button', { name: 'Approve and record results' })
+    expect(approve.disabled).toBe(false)
+    fireEvent.click(approve)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(mockStore.approveWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_1' }), { mode: 'teacher', email: 't@x.in' })
+  })
+
+  it('sends the test back only with a reason', async () => {
+    mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Send back…' }))
+    const send = screen.getByRole('button', { name: 'Send back to PYQ Vault' })
+    expect(send.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Why send it back'), { target: { value: 'Q.4 scheme is wrong' } })
+    fireEvent.click(send)
+    await waitFor(() => expect(mockStore.sendBackWrittenTest).toHaveBeenCalledWith('wt_1', 'Q.4 scheme is wrong'))
+  })
+
+  it('asks for a typed total when the sheet could not be read', async () => {
+    mockStore.writtenTestDetail = { wt_1: detail([], { graded: false, unreadableReason: 'pages too dark' }) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByText(/pages too dark/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Total marks'), { target: { value: '4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save total' }))
+    await waitFor(() => expect(mockStore.setSheetTotal).toHaveBeenCalledWith('wt_1', 'L1', 4, ''))
+  })
+})

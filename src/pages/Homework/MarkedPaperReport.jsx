@@ -177,10 +177,10 @@ function DownloadReport({ url }) {
 // { url, scores } (written tests graded by PYQ Vault, 2026-12-27): the scores
 // are placed over the page from the final grade, so a mark the teacher changed
 // shows its new value on the page too.
-function MarkedPages({ pages }) {
+export function MarkedPages({ pages, title = 'Your marked pages' }) {
   return (
     <div className="flex flex-col gap-2">
-      <SectionTitle>Your marked pages</SectionTitle>
+      <SectionTitle>{title}</SectionTitle>
       <div className="flex flex-col gap-3">
         {pages.map((page, i) => {
           const url = typeof page === 'string' ? page : page.url

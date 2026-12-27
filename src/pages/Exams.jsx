@@ -24,11 +24,14 @@ import ExportMenu from './Exams/ExportMenu'
 import { isStaleChunkError, STALE_CHUNK_MESSAGE } from '../lib/chunkError'
 import { parseFailedNames } from '../lib/sendLog'
 import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
+import WrittenTestsCard from './WrittenTests/WrittenTestsCard'
+import { visibleBatchOptions } from '../lib/batchVisibility'
+import { SUBJECTS } from '../lib/ndaFreq'
 
 // canUploadResults — staff holding "Upload exam
 // results" (TeacherPortal passes it). Opens the upload/correct controls only;
 // sending, delete and scanning stay admin.
-export default function ExamsPage({ canUploadResults = false }) {
+export default function ExamsPage({ canUploadResults = false, email = null }) {
   const exams = useStore(s => s.exams)
   const studentProfiles = useStore(s => s.studentProfiles)
   const deleteExam = useStore(s => s.deleteExam)
@@ -63,6 +66,12 @@ export default function ExamsPage({ canUploadResults = false }) {
   const loadExamPaperRequests = useStore(s => s.loadExamPaperRequests)
   useEffect(() => { if (isAdmin) loadExamPaperRequests?.() }, [isAdmin, loadExamPaperRequests])
   const canUpload = isAdmin || (mode === 'teacher' && canUploadResults)
+  const syllabusBatches = useStore(s => s.syllabusBatches)
+  const archivedBatches = useStore(s => s.archivedBatches)
+  // An admin may grade a written test for any subject and batch.
+  const writtenTargets = useMemo(() => (isAdmin
+    ? visibleBatchOptions(syllabusBatches || [], archivedBatches || []).flatMap(b => SUBJECTS.map(subject => ({ key: `${subject}|${b}`, subject, batchName: b })))
+    : []), [isAdmin, syllabusBatches, archivedBatches])
 
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [branchFilter, setBranchFilter]   = useState('all')
@@ -374,6 +383,8 @@ export default function ExamsPage({ canUploadResults = false }) {
           </div>
         )}
       />
+
+      {isAdmin && <WrittenTestsCard mode="admin" email={email} targets={writtenTargets} className="mb-4" />}
 
       {/* A download that silently does nothing is indistinguishable from a slow
           one, so a failed build says so rather than just resetting the label. */}

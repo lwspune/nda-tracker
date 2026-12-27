@@ -284,7 +284,7 @@ export function OnlineAdminPortal({ session, onLogout }) {
   const pages = {
     schoolAttendance: <SchoolAttendancePage email={session?.user?.email} onLogout={onLogout} />,
     dashboard:  <DashboardPage />,
-    exams:      <ExamsPage />,
+    exams:      <ExamsPage email={session?.user?.email} />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
     students:   <StudentsPage />,

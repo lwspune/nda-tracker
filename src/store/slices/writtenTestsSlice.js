@@ -68,13 +68,14 @@ export const createWrittenTestsSlice = (set, get) => ({
       if (!c.ok) return { ok: false, error: `${s.name}: ${c.error}` }
       sheetMeta[s.lwsId] = c.files
     }
-    if (!supabase || !(await getSession())) return { ok: false, error: 'Sign in again to upload the test.' }
+    const session = supabase ? await getSession() : null
+    if (!session) return { ok: false, error: 'Sign in again to upload the test.' }
 
     const id = newTestId()
     const t = checked.test
     const { error: insErr } = await supabase.from('written_tests').insert({
       id, name: t.name, test_date: t.date, subject: t.subject, batch: t.batch, max_marks: t.maxMarks,
-      status: 'uploading', source: mode === 'teacher' ? 'teacher' : 'admin', created_by: email ?? null,
+      status: 'uploading', source: mode === 'teacher' ? 'teacher' : 'admin', created_by: session.user?.email ?? email ?? null,
     })
     if (insErr) return { ok: false, error: `Could not start the upload: ${insErr.message}` }
 
@@ -148,7 +149,7 @@ export const createWrittenTestsSlice = (set, get) => ({
       for (const d of data ?? []) if (d?.signedUrl) pageUrls[d.path] = d.signedUrl
     }
     const scores = {}
-    for (const m of mk.data ?? []) (scores[m.lws_id] = scores[m.lws_id] || []).push({ page: m.page, label: m.label, x: Number(m.x), y: Number(m.y) })
+    for (const m of mk.data ?? []) (scores[m.lws_id] = scores[m.lws_id] || []).push({ kind: m.kind, page: m.page, label: m.label, x: Number(m.x), y: Number(m.y) })
     const detail = { sheets, grades: byLws((gr.data ?? []).map(mapGrade)), scores, pageUrls }
     set(s => ({ writtenTestDetail: { ...s.writtenTestDetail, [testId]: detail } }))
     return detail

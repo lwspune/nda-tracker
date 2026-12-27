@@ -3,8 +3,7 @@
 // API, which is the boundary: the teacher's comment and PYQ Vault's original
 // marks never leave this function.
 import { countedGrades, sheetTotal } from './review.js'
-import { markedPath } from './upload.js'
-import { scoreText } from '../assignments/pageMarks.js'
+import { markedPageOverlays } from './pages.js'
 
 const n = v => (v === null || v === undefined ? null : Number(v))
 
@@ -16,21 +15,12 @@ export function studentTestReport({ test, sheet, grades, marks, urls }) {
     changedByTeacher: g.decision === 'edited', studentNote: g.student_note ?? null,
   }))
   const counted = countedGrades(rows, choices)
-  const byLabel = new Map(counted.map(r => [r.label, r]))
   const manual = sheet.manual_total !== null && sheet.manual_total !== undefined
 
   const pagesRemoved = Boolean(sheet.pages_deleted_at)
-  const pages = []
-  if (!pagesRemoved) {
-    for (let i = 0; i < (sheet.marked_pages ?? 0); i++) {
-      const url = urls?.[markedPath(test.id, sheet.lws_id, i)]
-      if (!url) continue
-      const scores = (marks ?? [])
-        .filter(m => m.kind === 'score' && m.page === i + 1 && byLabel.get(m.label)?.outcome === 'scored')
-        .map(m => ({ x: Number(m.x), y: Number(m.y), text: scoreText(byLabel.get(m.label)) }))
-      pages.push({ url, scores })
-    }
-  }
+  const pages = markedPageOverlays({
+    testId: test.id, lwsId: sheet.lws_id, markedPages: sheet.marked_pages, counted, marks, urls, pagesRemoved,
+  })
 
   return {
     id: test.id,
