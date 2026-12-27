@@ -217,7 +217,7 @@ Students kept asking where their homework marks went. The grade showed earned/mi
 
 **Why email is sent from the local admin app.** The app already sends schedule emails this way (Gmail + an app password on the office PC). A Vercel sender needed either a Google re-consent for `gmail.send` or a new SMTP package, and we are at the 12-function cap. Students can still download the PDF any time within 30 days.
 
-**Why 30 days still applies to the marked pages and PDF.** Faculty chose the purge over permanent copies; the email is the copy students keep. The marks and grade rows are kept forever.
+**Why 30 days still applies to the marked pages and PDF.** Faculty chose the purge over permanent copies; the email is the copy students keep. The marks and grade rows are kept forever. **Superseded 2026-12-27 (owner): graded hand-ins keep their pages 600 days** (rejected and replaced ones still 30), the same as written tests graded by PYQ Vault, so a student can open their marked paper all year (`src/lib/assignments/retention.js`).
 
 **Rejected / deferred:** a staff drag-to-adjust editor for marks (measure placement accuracy on the first real papers first); written exams (A: per-question marks typed by the teacher; B: uploaded papers graded like homework) — deferred by faculty, specced in SUGGESTIONS.md; backfilling causes/marks onto the 34 grades saved before 2026-10-16 (a regrade of shipped work; backfill ledger).
 

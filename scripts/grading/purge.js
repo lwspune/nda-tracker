@@ -1,6 +1,7 @@
-// npm run grading:purge — delete students' pages 30 days after grading. The
-// grade stays. Also the pages of a hand-in the student replaced (30 days after
-// it was replaced), uploads abandoned for 2+ days (started, never sent) and the
+// npm run grading:purge — delete students' pages 600 days after grading (30
+// for a rejected hand-in; src/lib/assignments/retention.js). The grade stays.
+// Also the pages of a hand-in the student replaced (30 days after it was
+// replaced), uploads abandoned for 2+ days (started, never sent) and the
 // local grading-inbox/<id>/ copy of every purged submission.
 //
 // NEVER a handwriting reference (homework_hand_references): it is kept until
@@ -16,10 +17,7 @@ import { join } from 'node:path'
 import { serviceClient, INBOX, fail } from './_client.js'
 import { SUBMISSIONS_BUCKET, markedPagePaths } from '../../src/lib/assignments/upload.js'
 import { withoutReferences } from '../../src/lib/assignments/handwriting.js'
-
-const KEEP_DAYS = 30
-const ABANDONED_DAYS = 2
-const DAY = 86_400_000
+import { GRADED_KEEP_DAYS, UNGRADED_KEEP_DAYS, purgeCutoffs } from '../../src/lib/assignments/retention.js'
 
 async function removeFiles(db, paths) {
   if (!paths?.length) return 0
@@ -31,23 +29,31 @@ async function removeFiles(db, paths) {
 async function main() {
   const apply = process.argv.includes('--apply')
   const db = serviceClient()
-  const keepCutoff = new Date(Date.now() - KEEP_DAYS * DAY).toISOString()
-  const abandonedCutoff = new Date(Date.now() - ABANDONED_DAYS * DAY).toISOString()
+  const cut = purgeCutoffs()
 
-  const { data: past, error } = await db
+  const { data: graded, error } = await db
     .from('homework_submissions')
     .select('id, files, assignment_id, lws_id, marked_pages')
-    .in('status', ['graded', 'rejected'])
+    .eq('status', 'graded')
     .is('scans_deleted_at', null)
-    .lt('graded_at', keepCutoff)
+    .lt('graded_at', cut.graded)
     .limit(1000)
   if (error) throw new Error(error.message)
+  const { data: rejected, error: rejErr } = await db
+    .from('homework_submissions')
+    .select('id, files, assignment_id, lws_id, marked_pages')
+    .eq('status', 'rejected')
+    .is('scans_deleted_at', null)
+    .lt('graded_at', cut.rejected)
+    .limit(1000)
+  if (rejErr) throw new Error(rejErr.message)
+  const past = [...graded, ...rejected]
   const { data: replaced, error: repErr } = await db
     .from('homework_submissions')
     .select('id, files, assignment_id, lws_id, marked_pages')
     .eq('status', 'replaced')
     .is('scans_deleted_at', null)
-    .lt('replaced_at', keepCutoff)
+    .lt('replaced_at', cut.replaced)
     .limit(1000)
   if (repErr) throw new Error(repErr.message)
   // Fail closed: without the reference list, purge nothing.
@@ -58,11 +64,11 @@ async function main() {
     .from('homework_submissions')
     .select('id, files')
     .eq('status', 'uploading')
-    .lt('created_at', abandonedCutoff)
+    .lt('created_at', cut.abandoned)
     .limit(1000)
   if (abErr) throw new Error(abErr.message)
 
-  console.log(`${done.length} graded or replaced submission(s) past ${KEEP_DAYS} days (${past.length + replaced.length - done.length} kept as handwriting references); ${abandoned.length} abandoned upload(s).`)
+  console.log(`${done.length} graded or replaced submission(s) past their keep (graded ${GRADED_KEEP_DAYS} days, rejected or replaced ${UNGRADED_KEEP_DAYS}; ${past.length + replaced.length - done.length} kept as handwriting references); ${abandoned.length} abandoned upload(s).`)
   if (!apply) { console.log('Dry run. Add -- --apply to delete.'); return }
 
   for (const s of done) {

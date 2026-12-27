@@ -59,12 +59,12 @@ staff share the PDF (the student portal never shows another student's work).
 - **Held grades**: the student has not been shown them.
 - **A handwriting check of `mismatch` or `unclear`**, even once released: work that
   may not be the student's own is never held up to the class as a model.
-- **Purged pages** (30 days after grading): there is nothing to crop.
+- **Purged pages** (600 days after grading): there is nothing to crop.
 - **An answer with no mark on any page**: there is no way to find it.
 
 ## Notes
 
-- The PDF is kept after the 30-day page purge: it is a teaching handout, not a
+- The PDF is kept after the page purge: it is a teaching handout, not a
   grade record. A homework with hand-ins cannot be deleted (the database refuses),
   so the PDF never outlives its homework.
 - Re-running after a regrade rebuilds the shortlist from the database; the old

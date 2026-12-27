@@ -176,9 +176,9 @@ describe('StudentHomework', () => {
       expect(within(c).getByRole('link', { name: /download marked paper/i })).toHaveAttribute('href', 'https://signed/report')
     })
 
-    it('says the pages were removed after 30 days, and offers no download', async () => {
+    it('says the pages were removed after 600 days, and offers no download', async () => {
       const c = await open(graded({ markedPages: [], reportUrl: null, pagesRemoved: true }))
-      expect(within(c).getByText(/removed 30 days after grading/i)).toBeInTheDocument()
+      expect(within(c).getByText(/removed 600 days after grading/i)).toBeInTheDocument()
       expect(within(c).queryByRole('link', { name: /download marked paper/i })).toBeNull()
       expect(within(c).queryAllByRole('img', { name: /marked page/i })).toEqual([])
     })
@@ -191,7 +191,7 @@ describe('StudentHomework', () => {
       showComments(c)
       expect(within(c).getByText('Sign error.')).toBeInTheDocument()
       expect(within(c).queryByRole('list', { name: /what to focus on/i })).toBeNull()
-      expect(within(c).queryByText(/removed 30 days/i)).toBeNull()
+      expect(within(c).queryByText(/removed 600 days/i)).toBeNull()
       expect(within(c).queryByRole('link', { name: /download marked paper/i })).toBeNull()
     })
   })

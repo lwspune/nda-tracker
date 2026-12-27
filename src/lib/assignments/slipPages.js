@@ -26,7 +26,7 @@ const byName = (a, b) => a.studentName.localeCompare(b.studentName, 'en', { sens
 
 // submissions: mapSubmissionRow output. pageMarks: [{ submissionId, label, page }].
 // → { pages: [{ submissionId, studentName, page, path, slips }], missing: [{ studentName, reason, questions }] }
-// reason: 'deleted' (purged 30 days after grading) | 'no_pages' (no marked page to show).
+// reason: 'deleted' (purged GRADED_KEEP_DAYS after grading) | 'no_pages' (no marked page to show).
 export function planSlipPages(submissions, pageMarks) {
   const pages = []
   const missing = []

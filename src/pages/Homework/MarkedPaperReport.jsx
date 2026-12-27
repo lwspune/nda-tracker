@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react'
 import { buildPaperReport } from '../../lib/assignments/paperReport'
+import { pagesRemovedNote } from '../../lib/assignments/retention'
 
 // A graded homework, as the student reads it (2026-10-16): the score, where
 // the marks went, what to work on first, every question's comment, and their
@@ -79,8 +80,8 @@ function Focus({ focus }) {
 
 // The written feedback — smaller fixes, what went well / what to work on, and
 // every question's comment — behind one closed toggle (owner decision,
-// 2026-11-05). Kept rather than removed: the marked pages are purged 30 days
-// after grading, and this is then the only place the comments remain on screen.
+// 2026-11-05). Kept rather than removed: the marked pages are purged
+// GRADED_KEEP_DAYS after grading, and this is then the only place the comments remain on screen.
 function Comments({ smallerFixes, wentWell, nextSteps, grades }) {
   const [open, setOpen] = useState(false)
   const id = useId()
@@ -200,7 +201,7 @@ export default function MarkedPaperReport({ sub }) {
       {pages.length > 0 && <MarkedPages pages={pages} />}
       {sub.pagesRemoved && (
         <p className="text-ink-3">
-          Your marked pages were removed 30 days after grading. The marks and comments above are kept.
+          {pagesRemovedNote()}
         </p>
       )}
     </div>

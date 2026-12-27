@@ -517,7 +517,7 @@ Teacher-set homework (a question paper and/or a description) for batches, with a
 | `total_awarded` / `total_max` | numeric | **summed by the database**, never sent in |
 | `went_well` / `next_steps` | text | 1–1500 chars each, required when graded |
 | `rejected_reason` | text | 1–300 chars |
-| `scans_deleted_at` | timestamptz | set by `grading:purge` 30 days after grading — **never on a handwriting reference** |
+| `scans_deleted_at` | timestamptz | set by `grading:purge` 600 days after grading (30 for a rejected hand-in; `retention.js`, 2026-12-27) — **never on a handwriting reference** |
 | `hand_check` | text | `match` \| `mismatch` \| `unclear` \| `no_reference` (2026-10-13). **Faculty-only — never in the student payload.** NULL on grades saved before the check existed |
 | `hand_note` | text | 1–300 chars; required for `mismatch`/`unclear` |
 | `hand_reference_id` | uuid FK → `homework_submissions` ON DELETE SET NULL | the reference compared against — looked up by `homework_grade_commit`, never sent in |
