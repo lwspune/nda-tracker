@@ -276,6 +276,29 @@ Also on `students`: **`residential boolean NOT NULL default true`** — the boar
 
 Reads must paginate with `fetchAllRows()` — 1636+ rows exceeds Supabase's 1000-row default.
 
+### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
+
+One row per exam that was uploaded without a tags file and had its printed paper attached instead.
+Files live in the private Storage bucket `exam-papers` at `<exam_id>/01.pdf` …. Contract:
+[`CROSS_APP_SYNC.md`](./CROSS_APP_SYNC.md) section 3. Migration `20261227100000_exam_paper_requests.sql`,
+behaviour check `supabase/tests/exam_paper_requests.sql`.
+
+| Column | Type | Default | Notes |
+|---|---|---|---|
+| `exam_id` | text | — | PK. **No FK** to `exams`: the wizard writes the exam in the background, so the request can land first; the vault's queue skips a request whose exam is missing |
+| `bank_exam` | text | — | the PYQ Vault exam slug (`nda`, `cbse-10` …) |
+| `files` | jsonb | — | `[{ path, name, type, size }]` in page order, 1-30 |
+| `status` | text | `'waiting'` | `waiting` → `pulled` (vault has a copy) → `tagged` |
+| `uploaded_by` | text | nullable | the admin's email |
+| `vault_paper_id` | text | nullable | the vault's paper id |
+| `mismatches` | jsonb | `'[]'` | `[{ q, tracker, vault }]`: answers that differ from the stored (Evalbee) key |
+| `differences` | int4 | `0` | other fields the last send left unchanged |
+| `created_at` / `updated_at` / `pulled_at` / `tagged_at` | timestamptz | | |
+
+RLS: staff read; staff (never a teacher) insert/update/delete **only while `status = 'waiting'`**;
+the vault moves it on through the service role. The bucket's write policies refuse a write into an
+exam's folder once its request has left `waiting`.
+
 ---
 
 ## 5. Insights (Phase 6, 2026-05-20)

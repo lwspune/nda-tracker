@@ -189,6 +189,51 @@ push silently overwrites an exam students had already sat.
 
 ---
 
+## 3. Question paper in, tags back (tracker → vault → tracker), 2026-12-27
+
+For an exam that has **no tags file**: an admin attaches the printed question paper (one PDF, one
+Word `.docx`, or photos of the pages, in page order) in the Add Exam wizard or with **📄 Attach
+paper** on the Exams page, and picks the vault exam it belongs to (`src/lib/examPaper/bankExams.js`).
+The owner pulls waiting papers into the vault now and then, the vault reads each into its bank and
+sends the tags back, as if a tags Excel had been uploaded. Later this can run on a schedule; the
+queue call below is already that API.
+
+**Storage.** Private bucket `exam-papers`, files at `<examId>/01.pdf`, `02.jpg` … One row per exam in
+`exam_paper_requests` (status `waiting` → `pulled` → `tagged`). The browser may write only while
+`waiting`; the RLS policies enforce it, so a stale tab cannot swap a paper the vault is reading.
+
+All three kinds sit on `POST /api/quiz-import` (12/12 Hobby functions) and authenticate on
+`VAULT_SYNC_SECRET`, the same per-institute secret as the paper push.
+
+```
+{ "kind": "qp-queue" }
+→ 200 { ok, papers: [ { examId, name, date, subject, marking, bankExam, questionCount,
+                        answerKey: { "1": "A", … }, files: [ { path, name, type, size, url } ],
+                        uploadedBy, uploadedAt } ],
+        skipped: [ { examId, reason } ] }
+
+{ "kind": "qp-pulled", "examId": "...", "vaultPaperId": "..." }   → 200 | 404 (no waiting request)
+
+{ "kind": "qp-tags", "examId": "...", "vaultPaperId": "...", "questions": [ { "q": 1, …shape… } ] }
+→ 200 { ok, firstSend, questionCount, mismatches: [ { q, tracker, vault } ], differences: [ { q, field } ] }
+→ 409 { code: "count_mismatch" | "not_mcq" }   nothing written
+→ 404 the exam has no attached paper
+```
+
+- **`url`s live 10 minutes.** The vault copies each file into its own Storage straight away (the
+  owner keeps every paper there for reference) and only then sends `qp-pulled`.
+- **`answerKey` is Evalbee's key** (the exam's stored `answer`s). The vault must keep it away from
+  whoever derives answers blind, and compare only afterwards.
+- **The tags use the one question shape** (section "The shape"), keyed by printed `q`. The tracker
+  merges with `mergePaperTags` (`src/lib/examPaper/mergeTags.js`):
+  - question numbers must match the exam exactly, or nothing is written;
+  - the **answer is never replaced**: Evalbee graded the students. A different vault answer is a
+    `mismatch`, stored on the request and shown on the exam card;
+  - the **first** send replaces `chapter`/`subtopic`/`subject` (the wizard filled placeholders:
+    the subject's first chapter, subtopic "General"); every other field, and everything on a later
+    send, is filled only when empty, and a value that differs is reported, never applied;
+  - `exam_results` is never touched.
+
 ## Sequencing
 
 1. **by-ids first.** Smaller, forces the payload shape into the open, and immediately fixes diagrams

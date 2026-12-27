@@ -5,6 +5,7 @@ import { isTeacherUser } from './_authRole.js'
 import { bearerFrom, getUserOrNull } from './_auth.js'
 import { readEnvLocal } from './_env.js'
 import { familyNumbers } from './_families.js'
+import { handleQpQueue, handleQpPulled, handleQpTags } from './_examPaper.js'
 import { createHash, timingSafeEqual } from 'crypto'
 
 // Cross-app quiz import. PYQ Vault (question-bank) harvests Level-1 recall MCQs
@@ -42,6 +43,14 @@ export default async function handler(req, res) {
     await handlePaperPush(req, res, env)
     return
   }
+
+  // ── Question papers attached to exams, read by PYQ Vault ──────────────────
+  // The vault pulls waiting papers, marks them pulled, and sends the tags back.
+  // VAULT_SYNC_SECRET, like the paper push. CROSS_APP_SYNC.md section 3.
+  const qpKind = (req.body || {}).kind
+  if (qpKind === 'qp-queue')  { await handleQpQueue(req, res, env);  return }
+  if (qpKind === 'qp-pulled') { await handleQpPulled(req, res, env); return }
+  if (qpKind === 'qp-tags')   { await handleQpTags(req, res, env);   return }
 
   // ── OUTBOUND: current families' numbers TO GoPost (the marketing app) ─────
   // Its own secret, GOPOST_FAMILIES_SECRET, so neither PYQ Vault secret can read

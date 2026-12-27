@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import useStore from '../store/useStore'
 import { supabase } from '../lib/supabase'
 import { PageHeader, EmptyState, Card, Badge } from '../components/ui'
@@ -6,6 +6,8 @@ import { getBatchOptions, getExamsForBatch, examMaxMarks, examFormat, examFormat
 import { useMode } from '../context/ModeContext'
 import ReuploadTagsModal    from '../components/upload/ReuploadTagsModal'
 import RefreshFromBankModal from '../components/upload/RefreshFromBankModal'
+import AttachPaperModal     from '../components/upload/AttachPaperModal'
+import { paperStatus, canAttachPaper } from '../lib/examPaper/requests'
 import { bankQuestionIds } from '../lib/bankFetch'
 import ReuploadResultsModal from '../components/upload/ReuploadResultsModal'
 import OfflineExamModal     from '../components/upload/OfflineExamModal'
@@ -57,6 +59,9 @@ export default function ExamsPage({ canUploadResults = false }) {
   const markExamAbsencesNotified   = useStore(s => s.markExamAbsencesNotified)
   const mode = useMode()
   const isAdmin   = mode === 'admin'
+  const examPaperRequests     = useStore(s => s.examPaperRequests)
+  const loadExamPaperRequests = useStore(s => s.loadExamPaperRequests)
+  useEffect(() => { if (isAdmin) loadExamPaperRequests?.() }, [isAdmin, loadExamPaperRequests])
   const canUpload = isAdmin || (mode === 'teacher' && canUploadResults)
 
   const [subjectFilter, setSubjectFilter] = useState('all')
@@ -68,6 +73,7 @@ export default function ExamsPage({ canUploadResults = false }) {
   const PAGE_SIZE = 10
   const [reuploadTagsExam, setReuploadTagsExam]       = useState(null)
   const [refreshBankExam, setRefreshBankExam]         = useState(null)
+  const [attachPaperExam, setAttachPaperExam]         = useState(null)
   const [reuploadResultsExam, setReuploadResultsExam] = useState(null)
   const [offlineModalOpen, setOfflineModalOpen]       = useState(false)
   const [editMarksExam, setEditMarksExam]             = useState(null)
@@ -433,6 +439,22 @@ export default function ExamsPage({ canUploadResults = false }) {
                       )}
                       {exam.batch && <><span>·</span><span className="text-accent">{exam.batch}</span></>}
                     </div>
+                    {/* Question paper attached for PYQ Vault to read. */}
+                    {isAdmin && (() => {
+                      const st = paperStatus(examPaperRequests?.[exam.id])
+                      if (!st) return null
+                      const tone = st.tone === 'success' ? 'bg-green-50 text-success border-green-200'
+                        : st.tone === 'warning' ? 'bg-yellow-50 text-yellow-800 border-yellow-300'
+                        : 'bg-surface-2 text-ink-2 border-border'
+                      return (
+                        <div className="mt-1.5 flex flex-col gap-1">
+                          <span className={`self-start text-[10.5px] font-semibold border rounded-full px-2 py-0.5 ${tone}`}>
+                            📄 {st.label}
+                          </span>
+                          {st.note && <span className="text-[11px] text-yellow-800">{st.note}</span>}
+                        </div>
+                      )
+                    })()}
                   </div>
 
                   <div className="flex items-center gap-2 xl:gap-4 flex-wrap xl:justify-end min-w-0">
@@ -592,6 +614,17 @@ export default function ExamsPage({ canUploadResults = false }) {
                             >
                               🏷️ Update Tags
                             </button>
+                            {/* No tags yet: attach the printed paper and PYQ
+                                Vault makes them. Admin only (Storage RLS). */}
+                            {isAdmin && canAttachPaper(exam, examPaperRequests?.[exam.id]) && (
+                              <button
+                                onClick={() => setAttachPaperExam(exam)}
+                                className="btn btn-sm btn-secondary text-[11px] min-h-[44px]"
+                                title="Attach the question paper for PYQ Vault to read and tag"
+                              >
+                                📄 {examPaperRequests?.[exam.id] ? 'Replace paper' : 'Attach paper'}
+                              </button>
+                            )}
                             {/* Only for papers carrying PYQ Vault ids — there is
                                 nothing to pull otherwise, and a button that cannot
                                 work is worse than a missing one. */}
@@ -670,6 +703,13 @@ export default function ExamsPage({ canUploadResults = false }) {
         <RefreshFromBankModal
           exam={refreshBankExam}
           onClose={() => setRefreshBankExam(null)}
+        />
+      )}
+
+      {attachPaperExam && (
+        <AttachPaperModal
+          exam={attachPaperExam}
+          onClose={() => setAttachPaperExam(null)}
         />
       )}
 
