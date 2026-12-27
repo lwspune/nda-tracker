@@ -276,6 +276,21 @@ Also on `students`: **`residential boolean NOT NULL default true`** — the boar
 
 Reads must paginate with `fetchAllRows()` — 1636+ rows exceeds Supabase's 1000-row default.
 
+### `written_tests` · `written_test_sheets` · `written_test_grades` · `written_test_page_marks` — written tests graded by PYQ Vault (2026-12-27)
+
+A test uploaded for the vault to grade (`written_tests`, one row; `exam_id` is always `exam_<id>`,
+written on approval), each student's sheet or absence (`written_test_sheets`, FK `students.lws_id`,
+`pages_deleted_at` once the purge removes the scans and marked pages 600 days after approval), each
+question's grade (`written_test_grades`: the vault's `ai_outcome`/`ai_awarded` are kept beside the
+final `outcome`/`awarded`; `decision` accepted | edited; `teacher_comment` is PRIVATE to us and
+never reaches a student, `student_note` does), and the marks drawn on each page
+(`written_test_page_marks`). Private bucket `written-tests`. Staff read all; the uploader or an
+admin writes only while `uploading`/`waiting`; review goes through `written_test_decide`,
+`written_test_set_total`, `written_test_send_back`, `written_test_approve`, and the vault's report
+through `written_test_save_report` (service role only). Contract:
+[`CROSS_APP_SYNC.md`](./CROSS_APP_SYNC.md) section 4. Migration `20261227120000_written_tests.sql`,
+behaviour check `supabase/tests/written_tests.sql`.
+
 ### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
 
 One row per exam that was uploaded without a tags file and had its printed paper attached instead.
