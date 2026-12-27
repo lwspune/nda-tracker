@@ -13,7 +13,15 @@ import { ACCEPT, uploadCompletion } from '../../lib/writtenTests/upload'
 export default function UploadWrittenTestModal({ targets, mode, email, onClose, onSaved }) {
   const studentProfiles = useStore(s => s.studentProfiles)
   const createWrittenTest = useStore(s => s.createWrittenTest)
-  const [targetKey, setTargetKey] = useState(targets.length === 1 ? targets[0].key : '')
+  // Batch first (chips), then a short subject list for that batch: one list of
+  // every subject x batch pair ran to dozens of rows for an admin.
+  const batches = useMemo(() => [...new Set(targets.map(t => t.batchName))], [targets])
+  const subjectsIn = b => targets.filter(t => t.batchName === b).map(t => t.subject)
+  const [batch, setBatch] = useState(() => (batches.length === 1 ? batches[0] : ''))
+  const [subject, setSubject] = useState(() => {
+    const only = batches.length === 1 ? subjectsIn(batches[0]) : []
+    return only.length === 1 ? only[0] : ''
+  })
   const [name, setName] = useState('')
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [maxMarks, setMaxMarks] = useState('')
@@ -23,7 +31,18 @@ export default function UploadWrittenTestModal({ targets, mode, email, onClose, 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  const target = targets.find(t => t.key === targetKey) ?? null
+  const target = targets.find(t => t.batchName === batch && t.subject === subject) ?? null
+  const subjects = batch ? subjectsIn(batch) : []
+
+  function pickBatch(b) {
+    if (b === batch) return
+    const only = subjectsIn(b)
+    setBatch(b)
+    setSubject(only.length === 1 ? only[0] : '')
+    // A new batch is a new roster: sheets and ticks from the old one do not carry over.
+    setSheets({})
+    setAbsent(new Set())
+  }
   // A sheet is filed and recorded under the student's LWS ID, so a student
   // without one cannot be graded here; they are named so the admin can fix it.
   const [roster, noId] = useMemo(() => {
@@ -65,11 +84,30 @@ export default function UploadWrittenTestModal({ targets, mode, email, onClose, 
     <ModalShell title="Grade a written test" onClose={() => !saving && onClose()} footer={footer} wide>
       <div className="flex flex-col gap-4 text-[13px]">
         <p className="text-ink-2">PYQ Vault grades every sheet against the paper. You then check each question before the marks become results.</p>
+        <div className="flex flex-col gap-1">
+          <span className="font-semibold" id="wt-batch-label">Batch</span>
+          {batches.length ? (
+            <div role="group" aria-labelledby="wt-batch-label" className="flex flex-wrap gap-2">
+              {batches.map(b => {
+                const on = b === batch
+                return (
+                  <button key={b} type="button" aria-pressed={on} onClick={() => pickBatch(b)}
+                          className={`px-3 rounded-md text-[12px] font-mono border min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent
+                            ${on ? 'bg-accent text-white border-accent' : 'bg-surface text-ink-2 border-border hover:border-accent hover:text-accent'}`}>
+                    {b}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <span className="text-ink-3">No batch to grade for yet.</span>
+          )}
+        </div>
         <label className="flex flex-col gap-1">
-          <span className="font-semibold">Class</span>
-          <select className="form-input min-h-[44px]" value={targetKey} onChange={e => { setTargetKey(e.target.value); setSheets({}); setAbsent(new Set()) }}>
-            <option value="">Pick the subject and batch</option>
-            {targets.map(t => <option key={t.key} value={t.key}>{t.subject} · {t.batchName}</option>)}
+          <span className="font-semibold">Subject</span>
+          <select className="form-input min-h-[44px]" value={subject} disabled={!batch} onChange={e => setSubject(e.target.value)}>
+            <option value="">{batch ? 'Pick the subject' : 'Pick a batch first'}</option>
+            {subjects.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
