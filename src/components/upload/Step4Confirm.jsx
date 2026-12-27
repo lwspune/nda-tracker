@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import useStore from '../../store/useStore'
+import { Spinner } from '../ui'
 
 export default function Step4Confirm({ state, onSave, onBack }) {
   const {
@@ -11,6 +13,9 @@ export default function Step4Confirm({ state, onSave, onBack }) {
 
   const exams       = useStore(s => s.exams)
   const replaceExam = useStore(s => s.replaceExam)
+  const attachExamPaper = useStore(s => s.attachExamPaper)
+  const paperFiles = state.paperFiles || []
+  const [saving, setSaving] = useState(false)
 
   const maxMarks    = (tags?.length || 0) * markCorrect
   const chapters    = [...new Set((tags || []).map(t => t.chapter))].filter(Boolean)
@@ -41,14 +46,32 @@ export default function Step4Confirm({ state, onSave, onBack }) {
     }
   }
 
+  // Upload the attached question paper FIRST (no foreign key ties it to the exam
+  // row, which addExam writes in the background), then save. A failed upload
+  // never blocks the exam: it is saved anyway and the admin re-attaches the
+  // paper from the Exams page.
+  async function withPaper(id, save) {
+    if (paperFiles.length === 0) { save(); return }
+    setSaving(true)
+    const r = await attachExamPaper(id, paperFiles, state.bankExam)
+    setSaving(false)
+    if (!r.ok) {
+      window.alert(`The exam is saved, but the question paper did not upload: ${r.error}\n\nAttach it again from the Exams page (📄 Attach paper).`)
+    }
+    save()
+  }
+
   function handleSaveNew() {
-    onSave(buildExam('exam_' + Date.now()))
+    const id = 'exam_' + Date.now()
+    withPaper(id, () => onSave(buildExam(id)))
   }
 
   function handleReplace() {
     // Replace existing exam, keep its original id
-    replaceExam(duplicate.id, buildExam(duplicate.id))
-    onSave(null) // null signals UploadModal to just close, exam already saved
+    withPaper(duplicate.id, () => {
+      replaceExam(duplicate.id, buildExam(duplicate.id))
+      onSave(null) // null signals UploadModal to just close, exam already saved
+    })
   }
 
   return (
@@ -73,6 +96,7 @@ export default function Step4Confirm({ state, onSave, onBack }) {
             <div className="flex gap-2 flex-wrap">
               <button
                 onClick={handleReplace}
+                disabled={saving}
                 className="btn btn-sm bg-yellow-50 text-yellow-800 border border-yellow-300
                            hover:bg-yellow-100 font-semibold"
               >
@@ -80,6 +104,7 @@ export default function Step4Confirm({ state, onSave, onBack }) {
               </button>
               <button
                 onClick={handleSaveNew}
+                disabled={saving}
                 className="btn btn-sm btn-secondary"
               >
                 ➕ Save as new
@@ -119,8 +144,8 @@ export default function Step4Confirm({ state, onSave, onBack }) {
         <SummaryCard label="Class Avg" value={avgScore} />
         <SummaryCard
           label="Tags"
-          value={tagsSource ? '✅ From file' : '✏️ Manual'}
-          valueColor={tagsSource ? 'text-success' : 'text-warning'}
+          value={tagsSource ? '✅ From file' : paperFiles.length > 0 ? '📄 From the paper' : '✏️ Manual'}
+          valueColor={tagsSource || paperFiles.length > 0 ? 'text-success' : 'text-warning'}
         />
       </div>
 
@@ -150,8 +175,8 @@ export default function Step4Confirm({ state, onSave, onBack }) {
       {!duplicate && (
         <div className="flex justify-end gap-3">
           <button onClick={onBack} className="btn btn-secondary">← Back</button>
-          <button onClick={handleSaveNew} className="btn btn-primary">
-            💾 Save Exam
+          <button onClick={handleSaveNew} disabled={saving} className="btn btn-primary">
+            {saving ? <><Spinner size="sm" /> Uploading paper…</> : '💾 Save Exam'}
           </button>
         </div>
       )}

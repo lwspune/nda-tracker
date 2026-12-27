@@ -7,10 +7,19 @@ import { Alert, Spinner, DropZone } from '../ui'
 import ValidationIssuesPanel from './ValidationIssuesPanel'
 import KeyMismatchPanel from './KeyMismatchPanel'
 import useStore from '../../store/useStore'
+import { useMode } from '../../context/ModeContext'
+import PaperPicker from './PaperPicker'
+import { DEFAULT_BANK_EXAM } from '../../lib/examPaper/bankExams'
+import { validatePaperFiles } from '../../lib/examPaper/upload'
 
 export default function Step1Upload({ onNext, onCancel }) {
   const studentProfiles = useStore(s => s.studentProfiles)
   const ndaFreqBySubject = useStore(s => s.ndaFreqBySubject)
+  // Attaching a question paper writes Storage, which the RLS policies allow
+  // admins only (a teacher holding "Upload exam results" still uploads results).
+  const isAdmin = useMode() === 'admin'
+  const [paperFiles, setPaperFiles] = useState([])
+  const [bankExam, setBankExam]     = useState(DEFAULT_BANK_EXAM)
   const [loading, setLoading]         = useState(false)
   const [error, setError]             = useState(null)
   const [xlsxFile, setXlsxFile]       = useState(null)
@@ -127,6 +136,11 @@ export default function Step1Upload({ onNext, onCancel }) {
 
   async function handleNext() {
     if (!xlsxFile) { setError('Please upload the Results Excel file.'); return }
+    if (paperFiles.length > 0) {
+      if (tagsFile) { setError('Use either a tags file or a question paper, not both.'); return }
+      const paperCheck = validatePaperFiles(paperFiles)
+      if (!paperCheck.ok) { setError(paperCheck.error); return }
+    }
     setError(null)
     setLoading(true)
 
@@ -205,6 +219,10 @@ export default function Step1Upload({ onNext, onCancel }) {
         tags,
         tagsSource,
         answerKeys,
+        // The question paper PYQ Vault will read for the tags (Step4Confirm
+        // uploads it with the exam). Empty when a tags file was given.
+        paperFiles: tagsFile ? [] : paperFiles,
+        bankExam,
         keyMismatches: keyMismatchList.map(m => ({ ...m, chosen: keyChoices[m.q] || 'results' })),
         // Batch detection
         detectedBatch:      batchResult.batch,
@@ -267,6 +285,24 @@ export default function Step1Upload({ onNext, onCancel }) {
           />
         </div>
       </div>
+
+      {/* No tags file? Attach the printed paper and PYQ Vault makes the tags. */}
+      {isAdmin && !tagsFile && (
+        <div className="mb-4 border border-border rounded-xl p-4">
+          <div className="text-[12.5px] font-semibold text-ink mb-1">No tags file? Attach the question paper instead</div>
+          <p className="text-[11.5px] text-ink-3 mb-3">
+            PYQ Vault reads the paper and adds each question's chapter, text and solution to this
+            exam a few days later. Grades always come from the results Excel.
+          </p>
+          <PaperPicker
+            files={paperFiles}
+            onFiles={setPaperFiles}
+            bankExam={bankExam}
+            onBankExam={setBankExam}
+            idPrefix="wizard-paper"
+          />
+        </div>
+      )}
 
       {/* Chapter-name warnings — non-blocking */}
       {tagIssues.length > 0 && (

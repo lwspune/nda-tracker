@@ -835,3 +835,47 @@ describe('Exams page — WhatsApp switch', () => {
     expect(resultsBtn()).toBeEnabled()
   })
 })
+
+// ── Question paper for PYQ Vault (CROSS_APP_SYNC.md section 3) ────────────────
+
+describe('Exams page — attach question paper', () => {
+  beforeEach(() => {
+    mockStore.examPaperRequests = {}
+    mockStore.loadExamPaperRequests = vi.fn()
+  })
+
+  it('loads paper requests for an admin', () => {
+    setExams([makeExam()])
+    renderExams()
+    expect(mockStore.loadExamPaperRequests).toHaveBeenCalled()
+  })
+
+  it('offers "Attach paper" on an MCQ exam with no question text', () => {
+    setExams([makeExam()])
+    renderExams()
+    expect(screen.getByRole('button', { name: /attach paper/i })).toBeInTheDocument()
+  })
+
+  it('does not offer it on a tagged exam, a written exam, or to a teacher', () => {
+    setExams([makeExam({ questions: [{ q: 1, chapter: 'Algebra', question: 'Solve x' }] }), makeWrittenExam()])
+    renderExams()
+    expect(screen.queryByRole('button', { name: /attach paper/i })).toBeNull()
+
+    useMode.mockReturnValue('teacher')
+    setExams([makeExam()])
+    renderExams()
+    expect(screen.queryByRole('button', { name: /attach paper/i })).toBeNull()
+  })
+
+  it('shows the status, and the answer differences once tagged', () => {
+    const e = makeExam()
+    mockStore.examPaperRequests = {
+      [e.id]: { status: 'tagged', mismatches: [{ q: 3, tracker: 'A', vault: 'B' }] },
+    }
+    setExams([e])
+    renderExams()
+    expect(screen.getByText(/Tags added from the paper/)).toBeInTheDocument()
+    expect(screen.getByText(/1 answer differs? from the results key: Q3 \(key A, PYQ Vault B\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /attach paper|replace paper/i })).toBeNull()
+  })
+})

@@ -74,6 +74,11 @@ export default function Step3Tags({ state, onChange, onNext, onBack }) {
           <span>✅</span>
           <span>{tagsSource} — review below and edit if needed</span>
         </div>
+      ) : state.paperFiles?.length > 0 ? (
+        <Alert type="info">
+          <span>📄</span>
+          <span>Question paper attached. PYQ Vault will fill in each question's chapter and subtopic when it reads the paper, so you can leave these as they are.</span>
+        </Alert>
       ) : (
         <Alert type="warning">
           <span>⚠️</span>
