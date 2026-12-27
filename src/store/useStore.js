@@ -25,6 +25,7 @@ import { createTeacherAttendanceSlice } from './slices/teacherAttendanceSlice'
 import { createStaffRegisterSlice } from './slices/staffRegisterSlice'
 import { createExamAbsenceSlice }    from './slices/examAbsenceSlice'
 import { createExamPaperSlice }      from './slices/examPaperSlice'
+import { createWrittenTestsSlice }   from './slices/writtenTestsSlice'
 import { createConfigSlice } from './slices/configSlice'
 import { createMonthlyReportSlice } from './slices/monthlyReportSlice'
 import { createMentorSlice } from './slices/mentorSlice'
@@ -296,6 +297,7 @@ const useStore = create((set, get) => ({
   ...createStaffRegisterSlice(set, get),
   ...createExamAbsenceSlice(set, get),
   ...createExamPaperSlice(set, get),
+  ...createWrittenTestsSlice(set, get),
   ...createConfigSlice(set, get),
   ...createMonthlyReportSlice(set, get),
   ...createMentorSlice(set, get),
