@@ -58,6 +58,34 @@ describe('UploadWrittenTestModal', () => {
   })
   const pdf = name => new File(['x'], name, { type: 'application/pdf' })
 
+  it('picks the batch as a chip, then the subject from that batch only', () => {
+    const many = [
+      { key: 'Maths|NDA A', subject: 'Maths', batchName: 'NDA A' },
+      { key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' },
+      { key: 'Maths|NDA B', subject: 'Maths', batchName: 'NDA B' },
+    ]
+    render(<UploadWrittenTestModal targets={many} mode="admin" email="a@x.in" onClose={() => {}} onSaved={() => {}} />)
+    expect(screen.queryByLabelText('Class')).toBeNull()
+    const subject = screen.getByLabelText('Subject')
+    expect(subject.disabled).toBe(true)
+    expect(screen.queryByLabelText('Answer sheet for Asha')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'NDA B' }))
+    expect(screen.getByRole('button', { name: 'NDA B' }).getAttribute('aria-pressed')).toBe('true')
+    // NDA B has one subject, so it is chosen for you.
+    expect(subject.value).toBe('Maths')
+    fireEvent.click(screen.getByRole('button', { name: 'NDA A' }))
+    expect(subject.value).toBe('')
+    expect([...subject.querySelectorAll('option')].map(o => o.value).filter(Boolean)).toEqual(['Maths', 'Physics'])
+    fireEvent.change(subject, { target: { value: 'Physics' } })
+    expect(screen.getByLabelText('Answer sheet for Asha')).toBeTruthy()
+  })
+
+  it('fills in the batch and subject when there is only one class', () => {
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSaved={() => {}} />)
+    expect(screen.getByRole('button', { name: 'NDA A' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByLabelText('Subject').value).toBe('Physics')
+  })
+
   it('sends only once every student has a sheet or is absent, and leaves out a student with no LWS ID', async () => {
     render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSaved={() => {}} />)
     expect(screen.getByText(/Neel/).textContent).toMatch(/no LWS ID/i)
