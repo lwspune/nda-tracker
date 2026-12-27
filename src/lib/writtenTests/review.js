@@ -7,8 +7,8 @@
 // for the student. Approval records the totals as a written exam, the same
 // object `+ Offline marks` and Record-as-written-exam make. The exam row has
 // fixed columns (examSupabase.js), so the link back is written_tests.exam_id.
-import { buildOfflineStudentRows } from '../offlineRoster'
-import { writtenTestExamId } from './upload'
+import { buildOfflineStudentRows } from '../offlineRoster.js'
+import { writtenTestExamId } from './upload.js'
 
 export const MAX_COMMENT_CHARS = 1000
 export const MAX_NOTE_CHARS = 300

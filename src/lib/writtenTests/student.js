@@ -2,8 +2,8 @@
 // (2026-12-27). PURE. Built from database rows (snake_case) by the student
 // API, which is the boundary: the teacher's comment and PYQ Vault's original
 // marks never leave this function.
-import { countedGrades, sheetTotal } from './review'
-import { markedPath } from './upload'
+import { countedGrades, sheetTotal } from './review.js'
+import { markedPath } from './upload.js'
 import { scoreText } from '../assignments/pageMarks.js'
 
 const n = v => (v === null || v === undefined ? null : Number(v))

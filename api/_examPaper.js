@@ -25,8 +25,9 @@ function sameSecret(token, secret) {
   return Boolean(token) && timingSafeEqual(h(token), h(secret))
 }
 
-// Auth + a service-role client, or null after answering the request.
-function open(req, res, env) {
+// Auth + a service-role client, or null after answering the request. Shared
+// with the written-test kinds (api/_writtenTests.js): one secret per institute.
+export function openVaultSync(req, res, env) {
   const secret = env.VAULT_SYNC_SECRET || process.env.VAULT_SYNC_SECRET || ''
   if (!secret) {
     res.status(500).json({ ok: false, error: 'Question-paper sync is not configured: set VAULT_SYNC_SECRET.' })
@@ -48,7 +49,7 @@ function open(req, res, env) {
 const examIdOf = (body) => String(body?.examId || '').trim()
 
 export async function handleQpQueue(req, res, env) {
-  const supabase = open(req, res, env)
+  const supabase = openVaultSync(req, res, env)
   if (!supabase) return
 
   const { data: requests, error } = await supabase
@@ -130,7 +131,7 @@ export async function handleQpQueue(req, res, env) {
 }
 
 export async function handleQpPulled(req, res, env) {
-  const supabase = open(req, res, env)
+  const supabase = openVaultSync(req, res, env)
   if (!supabase) return
   const examId = examIdOf(req.body)
   if (!examId) { res.status(400).json({ ok: false, error: 'examId is required' }); return }
@@ -159,7 +160,7 @@ export async function handleQpPulled(req, res, env) {
 }
 
 export async function handleQpTags(req, res, env) {
-  const supabase = open(req, res, env)
+  const supabase = openVaultSync(req, res, env)
   if (!supabase) return
   const body = req.body || {}
   const examId = examIdOf(body)
