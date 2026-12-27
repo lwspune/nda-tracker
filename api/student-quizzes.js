@@ -3,6 +3,7 @@ import { stripAnswerKey } from '../src/lib/quiz.js'
 import { readEnvLocal } from './_env.js'
 import { normMobile } from './_mobile.js'
 import { handleStudentHomework } from './_studentHomework.js'
+import { handleStudentWrittenTests, WRITTEN_TEST_KINDS } from './_studentWrittenTests.js'
 
 function quizBatches(batchStr) {
   if (!batchStr) return []
@@ -43,6 +44,7 @@ export default async function handler(req, res) {
 
   // Homework requests (list / start an upload / submit) share this endpoint
   // behind `kind` — we are at the 12-function cap. No kind = the quiz list.
+  if (WRITTEN_TEST_KINDS.has(req.body?.kind)) return handleStudentWrittenTests(supabase, req.body, res)
   if (req.body?.kind) return handleStudentHomework(supabase, req.body, res)
 
   // ── 1. Identify the student + their batches ──────────────────────────────

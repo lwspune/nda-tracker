@@ -144,6 +144,8 @@ function Questions({ grades }) {
             </span>
           </div>
           {g.outcome !== 'scored' && <div className="text-ink-3">Not attempted</div>}
+          {g.changedByTeacher && <div className="text-ink-2 font-semibold">Marks changed by your teacher</div>}
+          {g.studentNote && <div className="text-ink-2"><span className="font-semibold">Your teacher: </span>{g.studentNote}</div>}
           {g.earned && (
             <div className="text-green-800">
               <span aria-hidden="true">✓ </span><span className="sr-only">Earned: </span><span>{g.earned}</span>
@@ -171,17 +173,32 @@ function DownloadReport({ url }) {
   )
 }
 
+// A page is a link (homework: the scores are drawn into the image) or
+// { url, scores } (written tests graded by PYQ Vault, 2026-12-27): the scores
+// are placed over the page from the final grade, so a mark the teacher changed
+// shows its new value on the page too.
 function MarkedPages({ pages }) {
   return (
     <div className="flex flex-col gap-2">
       <SectionTitle>Your marked pages</SectionTitle>
       <div className="flex flex-col gap-3">
-        {pages.map((url, i) => (
-          <a key={url} href={url} target="_blank" rel="noopener noreferrer" className={`block rounded-lg ${LINK_FOCUS}`}>
-            <img src={url} alt={`Marked page ${i + 1} of ${pages.length}`} loading="lazy"
-                 className="w-full rounded-lg border border-border" />
-          </a>
-        ))}
+        {pages.map((page, i) => {
+          const url = typeof page === 'string' ? page : page.url
+          const scores = typeof page === 'string' ? [] : page.scores ?? []
+          return (
+            <a key={url} href={url} target="_blank" rel="noopener noreferrer" className={`relative block rounded-lg ${LINK_FOCUS}`}>
+              <img src={url} alt={`Marked page ${i + 1} of ${pages.length}`} loading="lazy"
+                   className="w-full rounded-lg border border-border" />
+              {scores.map((s, j) => (
+                <span key={j} data-testid="page-score"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 rounded border-2 border-red-700 bg-white/90 px-1.5 font-mono text-[13px] font-bold text-red-700"
+                      style={{ left: `${s.x}%`, top: `${s.y}%` }}>
+                  {s.text}
+                </span>
+              ))}
+            </a>
+          )
+        })}
       </div>
       <p className="text-[11.5px] text-ink-3">Tap a page to open it full size.</p>
     </div>
