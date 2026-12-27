@@ -43,7 +43,7 @@ describe('planReportEmails — who gets one', () => {
       ['h', 'not released yet'],
       ['w', 'not released yet'],
       ['o', 'graded before marked papers existed'],
-      ['p', 'marked paper removed after 30 days'],
+      ['p', 'marked paper removed after 600 days'],
       ['b', 'account is blocked'],
       ['e', 'no email address on file'],
       ['x', 'no email address on file'],

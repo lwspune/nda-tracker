@@ -8,7 +8,7 @@
 // student-row shape `parseOfflineResults` produces, so both paths converge on
 // one exam object.
 
-import { isBlockedStatus } from './accountStatus'
+import { isBlockedStatus } from './accountStatus.js'
 
 // Current members of the selected batches, as [{ lwsId, name }] sorted by name.
 //

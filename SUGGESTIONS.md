@@ -6,6 +6,16 @@ A running list of actionable improvements surfaced during `/update-docs` runs an
 
 ---
 
+## 2026-12-27
+
+### Phase 2: grade homework with PYQ Vault's grader (one grader, not two)
+Homework hand-ins are graded by `scripts/grading/` here, written tests by PYQ Vault's grader
+(CROSS_APP_SYNC.md section 4). The owner wants ONE place for grading. Owner, 2026-12-27: move
+homework onto the vault grader only **after the first written tests have been reviewed by
+teachers**, so the teacher feedback (`wt-feedback`) has shown the vault grader holds up. Until
+then both run, and `scripts/grading/LEDGER.md` was merged into the vault's GRADING.md ledger so
+they learn the same lessons.
+
 ## 2026-12-21
 
 ### The plain admin can still repoint a teacher record's email

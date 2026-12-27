@@ -11,6 +11,7 @@
 import { isBlockedStatus } from '../accountStatus.js'
 import { reportPdfPath } from './upload.js'
 import { buildPaperReport } from './paperReport.js'
+import { GRADED_KEEP_DAYS } from './retention.js'
 
 const EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/
 export const isEmailAddress = v => typeof v === 'string' && EMAIL.test(v.trim())
@@ -68,7 +69,7 @@ export function planReportEmails({ rows, testTo = null }) {
     const skip = reason => skipped.push({ id: r.id, name, reason })
     if (r.status !== 'graded') { skip('not released yet'); continue }
     if (!r.marked_pages) { skip('graded before marked papers existed'); continue }
-    if (r.scans_deleted_at) { skip('marked paper removed after 30 days'); continue }
+    if (r.scans_deleted_at) { skip(`marked paper removed after ${GRADED_KEEP_DAYS} days`); continue }
     const email = String(r.students?.email ?? '').trim()
     if (!test) {
       if (isBlockedStatus(r.students?.account_status)) { skip('account is blocked'); continue }

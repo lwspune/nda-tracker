@@ -234,6 +234,72 @@ All three kinds sit on `POST /api/quiz-import` (12/12 Hobby functions) and authe
     send, is filled only when empty, and a value that differs is reported, never applied;
   - `exam_results` is never touched.
 
+## 4. Written tests graded by PYQ Vault (tracker → vault → tracker), 2026-12-27
+
+A teacher (for their own subject and batch, on their day page) or an admin (on the Exams page)
+uploads a written test: the question paper (PDF, Word `.docx` or photos) and each student's answer
+sheet (PDF or photos, in page order), or a tick for absent. The vault grades every sheet with its
+grading lane (`scripts/grading/` there), reading the marking scheme off the paper itself, and sends
+a report. The teacher checks every question: **accept**, or **change** the marks with a comment
+that goes to PYQ Vault only (`teacher_comment`, never shown to a student) and an optional note the
+student sees. **Approve** records the written exam (`exam_<testId>`, no parent messages); **Send
+back** asks the vault to grade the whole test again. The student portal shows the full report
+(final marks, reasons, the teacher's note, the marked pages with the final score on each).
+
+**Storage.** Private bucket `written-tests`: `<testId>/paper/01.pdf`, `<testId>/sheets/<lwsId>/01.jpg`,
+`<testId>/marked/<lwsId>/01.jpg`. Status `uploading` → `waiting` → `pulled` → `graded` →
+(`returned` → `pulled` → `graded`) → `approved`. Sheets and marked pages are deleted
+`GRADED_KEEP_DAYS` (600) after approval by `npm run grading:purge`; the marks stay.
+
+Every kind sits on `POST /api/quiz-import` (`api/_writtenTests.js`) and authenticates on
+`VAULT_SYNC_SECRET`.
+
+```
+{ "kind": "wt-queue" }                       tests waiting or sent back
+→ 200 { ok, tests: [ { testId, name, date, subject, batch, maxMarks, status, sentBackReason,
+                       createdBy, paper: [ { path, name, type, size, url } ],
+                       sheets: [ { lwsId, files: [ …same… ] } ], absent: [ lwsId ] } ],
+        skipped: [ { testId, reason } ] }
+
+{ "kind": "wt-pulled", "testId": "..." }      → 200 | 404 (not waiting or returned)
+
+{ "kind": "wt-upload-urls", "testId": "...", "pages": { "<lwsId>": 3 } }
+→ 200 { ok, uploads: { "<lwsId>": [ { page, path, token, signedUrl } ] } }   one per marked page
+
+{ "kind": "wt-report", "testId": "...",
+  "scheme": { "questions": [ { label, maxMarks, answer } ], "choices": [ { numbers: [label], attempt } ] },
+  "sheets": [ { lwsId, status: "graded", wentWell, nextSteps, markedPages,
+                grades: [ { label, outcome, awarded, earned, missing, cause, topic, checkThis } ],
+                marks:  [ { page, label, kind, x, y, w, h, text, to: { x, y } } ] }
+            | { lwsId, status: "unreadable", reason } ] }
+→ 200 { ok, testId, graded, unreadable }
+→ 422 { errors }   the report fails the check, or a marked page is not in storage; nothing written
+```
+
+- **`url`s live 10 minutes** (the vault copies the files at once); upload URLs live 2 hours
+  (Supabase's fixed lifetime for `createSignedUploadUrl`).
+- **Marked pages carry no score.** The vault draws ticks, crosses, circles and notes into each page
+  image; a `score` mark is only a position, and the tracker prints the FINAL marks there, so a
+  teacher's change shows on the page without redrawing it.
+- **The scheme must add up to the test's max marks** (an "attempt any N" group counts its best N),
+  and every question in it gets a grade on every graded sheet. `outcome` is `scored`,
+  `not_attempted` or `not_counted` (the alternative of an OR pair the student did not choose).
+- An **unreadable** sheet asks the teacher for a typed total.
+- A report replaces any earlier report for the test (after a send-back).
+
+**Feedback for the vault.** What teachers changed is how the grader improves:
+
+```
+{ "kind": "wt-feedback" }   approved tests not yet acknowledged
+→ 200 { ok, feedback: [ { testId, name, date, subject, maxMarks, scheme, approvedAt, approvedBy, reviewed,
+                          changes: [ { lwsId, label, maxMarks, aiOutcome, aiAwarded, outcome, awarded, earned,
+                                       missing, cause, topic, checkThis, comment, studentNote } ],
+                          flaggedAccepted: [ { lwsId, label, awarded, checkThis, comment } ],
+                          typedTotals: [ { lwsId, reason, total, comment } ] } ] }
+
+{ "kind": "wt-feedback-ack", "testIds": ["..."] }   → 200 { ok, acknowledged: [testId] }
+```
+
 ## Sequencing
 
 1. **by-ids first.** Smaller, forces the payload shape into the open, and immediately fixes diagrams

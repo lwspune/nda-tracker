@@ -74,7 +74,7 @@ export function submissionFilePath(assignmentId, lwsId, submissionId, index, ext
 // (scripts/grading/pages.py) and uploaded by grading:commit. The student, the
 // PDF and the email all show these same images.
 // `<assignment>/<lws_id>/<submission>/marked/01.jpg`. Purged with the hand-in
-// files 30 days after grading.
+// files GRADED_KEEP_DAYS (retention.js) after grading.
 export const MAX_MARKED_PAGES = 60
 
 export function markedPagePath(assignmentId, lwsId, submissionId, index) {

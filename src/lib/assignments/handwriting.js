@@ -48,7 +48,7 @@ export function validateHandwriting(h, { hasReference } = {}) {
   return { ok: true, value: { check, note: note || null } }
 }
 
-// The 30-day page purge must never take a reference: it is kept until faculty
+// The page purge must never take a reference: it is kept until faculty
 // delete it by hand.
 export function withoutReferences(rows, referenceIds) {
   const keep = new Set(referenceIds ?? [])

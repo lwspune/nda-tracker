@@ -6,6 +6,7 @@ import { bearerFrom, getUserOrNull } from './_auth.js'
 import { readEnvLocal } from './_env.js'
 import { familyNumbers } from './_families.js'
 import { handleQpQueue, handleQpPulled, handleQpTags } from './_examPaper.js'
+import { handleWtQueue, handleWtPulled, handleWtUploadUrls, handleWtReport, handleWtFeedback, handleWtFeedbackAck } from './_writtenTests.js'
 import { createHash, timingSafeEqual } from 'crypto'
 
 // Cross-app quiz import. PYQ Vault (question-bank) harvests Level-1 recall MCQs
@@ -51,6 +52,13 @@ export default async function handler(req, res) {
   if (qpKind === 'qp-queue')  { await handleQpQueue(req, res, env);  return }
   if (qpKind === 'qp-pulled') { await handleQpPulled(req, res, env); return }
   if (qpKind === 'qp-tags')   { await handleQpTags(req, res, env);   return }
+  // Written tests graded by PYQ Vault (CROSS_APP_SYNC.md section 4).
+  if (qpKind === 'wt-queue')        { await handleWtQueue(req, res, env);       return }
+  if (qpKind === 'wt-pulled')       { await handleWtPulled(req, res, env);      return }
+  if (qpKind === 'wt-upload-urls')  { await handleWtUploadUrls(req, res, env);  return }
+  if (qpKind === 'wt-report')       { await handleWtReport(req, res, env);      return }
+  if (qpKind === 'wt-feedback')     { await handleWtFeedback(req, res, env);    return }
+  if (qpKind === 'wt-feedback-ack') { await handleWtFeedbackAck(req, res, env); return }
 
   // ── OUTBOUND: current families' numbers TO GoPost (the marketing app) ─────
   // Its own secret, GOPOST_FAMILIES_SECRET, so neither PYQ Vault secret can read

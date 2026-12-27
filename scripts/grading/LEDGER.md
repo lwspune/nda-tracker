@@ -6,6 +6,13 @@ marked is ALSO written into the rule it changes there, so a grader reads the
 rules and never needs this file. Entries are general ("students often drop the
 constant of integration"), never about one submission.
 
+- 2026-12-27: One grader for both apps (owner). Written tests are graded by PYQ
+  Vault's `grading:offline` (CROSS_APP_SYNC.md section 4), and homework moves
+  there after the first teacher-reviewed tests (SUGGESTIONS.md, Phase 2). Every
+  marking lesson here from after 2026-10-21 was merged into the vault's
+  GRADING.md ledger the same day. Until Phase 2, write a new marking lesson in
+  both.
+
 - 2026-12-20: A choice paper (the HSC board paper: attempt any 8 of 12, and so
   on) is counted in the scheme, not by the grader: the first answers attempted,
   in page order, up to the section's number; `not_attempted` fill-ins for the

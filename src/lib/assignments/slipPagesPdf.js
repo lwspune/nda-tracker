@@ -7,6 +7,7 @@
 // Browser-only: jsdom has no canvas, so the page tests mock this module.
 
 import { slipPageHeader } from './slipPages'
+import { GRADED_KEEP_DAYS } from './retention'
 
 const A4 = { w: 210, h: 297 }
 const MARGIN = 8 // mm
@@ -17,7 +18,7 @@ const SLIP = '#b91c1c'
 const MUTED = '#4b5563'
 
 const REASON = {
-  deleted: 'pages deleted 30 days after grading',
+  deleted: `pages deleted ${GRADED_KEEP_DAYS} days after grading`,
   no_pages: 'no marked page to show',
 }
 

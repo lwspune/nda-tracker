@@ -6,6 +6,7 @@ import {
   getTeacherSubjectBatches,
 } from '../../lib/teacherDay'
 import WrittenQuizModal from './WrittenQuizModal'
+import WrittenTestsCard from '../WrittenTests/WrittenTestsCard'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { resolveOnLeave } from '../../lib/analytics/chain'
 import MarkAbsenteesModal from '../Attendance/MarkAbsenteesModal'
@@ -579,6 +580,10 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
               </div>
             ))}
           </div>
+
+          {/* Written tests graded by PYQ Vault: the teacher uploads the paper and
+              the sheets, then checks every question before results go out. */}
+          <WrittenTestsCard mode="teacher" email={email} targets={quizTargets} />
 
           {/* The teacher's own quizzes for the day — editable and deletable by
               their creator, so a mistyped mark doesn't need the office. */}
