@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import StudentTestReports from '../StudentTestReports'
 import { STUDENT_GRADE_COLUMNS } from '../../../../api/_studentWrittenTests.js'
@@ -36,6 +36,31 @@ describe('StudentTestReports', () => {
     fireEvent.click(screen.getByRole('button', { name: /comments on each question/i }))
     expect(screen.getByText('Marks changed by your teacher')).toBeInTheDocument()
     expect(screen.getByText('Good method.')).toBeInTheDocument()
+  })
+
+  it('shows chapter-wise strength as bars, weakest first, each with its marks and a word for its band', async () => {
+    reports = [{ ...REPORT, chapters: [
+      { chapter: 'Tertiary Economic Activities', awarded: 2, max: 13, pct: 15 },
+      { chapter: 'Population: Part 2', awarded: 8.5, max: 12, pct: 71 },
+      { chapter: 'Geography: Nature and Scope', awarded: 2, max: 2, pct: 100 },
+    ] }]
+    render(<StudentTestReports mobile="9876543210" lwsId="A" />)
+    fireEvent.click(await screen.findByRole('button', { name: /test reports/i }))
+    fireEvent.click(screen.getByRole('button', { name: /see marks/i }))
+    const list = screen.getByRole('list', { name: 'Chapter-wise strength' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map(li => li.textContent)).toEqual([
+      expect.stringMatching(/Tertiary Economic Activities.*2 \/ 13.*15%.*Work on this/),
+      expect.stringMatching(/Population: Part 2.*8\.5 \/ 12.*71%.*Getting there/),
+      expect.stringMatching(/Geography: Nature and Scope.*2 \/ 2.*100%.*Strong/),
+    ])
+  })
+
+  it('shows no chapter section for a test with no chapters', async () => {
+    render(<StudentTestReports mobile="9876543210" lwsId="A" />)
+    fireEvent.click(await screen.findByRole('button', { name: /test reports/i }))
+    fireEvent.click(screen.getByRole('button', { name: /see marks/i }))
+    expect(screen.queryByRole('list', { name: 'Chapter-wise strength' })).toBeNull()
   })
 
   it('shows a typed total alone when the sheet was marked by hand', async () => {

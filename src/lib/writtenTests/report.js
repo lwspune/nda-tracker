@@ -6,6 +6,7 @@
 // `not_counted`: an answer the paper's "attempt any N" leaves out.
 import { CAUSES, TOPIC_CAUSES, MAX_LABEL_CHARS, MAX_FEEDBACK_CHARS, MAX_SUMMARY_CHARS, MAX_TOPIC_CHARS } from '../assignments/grade.js'
 import { MARK_KINDS, MAX_NOTE_CHARS, MAX_MARKS } from '../assignments/pageMarks.js'
+import { MAX_CHAPTER_CHARS } from './chapters.js'
 
 export const OUTCOMES = ['scored', 'not_attempted', 'not_counted']
 export const MAX_PAGES = 60
@@ -49,7 +50,11 @@ function checkScheme(raw, errors) {
     if (seen.has(label)) { errors.push(`scheme: question ${label} is listed twice.`); return }
     seen.add(label)
     if (!(maxMarks > 0) || !halves(maxMarks)) { errors.push(`scheme question ${label}: max marks must be above 0, in halves.`); return }
-    questions.push({ label, maxMarks, answer: txt(q?.answer).slice(0, 2000) })
+    // The bank chapter PYQ Vault matched the question to (2026-12-28), for the
+    // chapter bars; absent on a test it could not match.
+    const chapter = txt(q?.chapter)
+    if (chapter.length > MAX_CHAPTER_CHARS) errors.push(`scheme question ${label}: chapter is over ${MAX_CHAPTER_CHARS} characters.`)
+    questions.push({ label, maxMarks, answer: txt(q?.answer).slice(0, 2000), ...(chapter ? { chapter } : {}) })
   })
   const choices = []
   for (const [i, c] of (Array.isArray(raw.choices) ? raw.choices : []).entries()) {

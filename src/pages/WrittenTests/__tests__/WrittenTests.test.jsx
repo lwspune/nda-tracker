@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 
 let mockStore
 vi.mock('../../../store/useStore', () => ({ default: selector => selector(mockStore) }))
@@ -315,6 +315,28 @@ describe('ReviewWrittenTestModal', () => {
     fireEvent.change(screen.getByLabelText('Why send it back'), { target: { value: 'Q.4 scheme is wrong' } })
     fireEvent.click(send)
     await waitFor(() => expect(mockStore.sendBackWrittenTest).toHaveBeenCalledWith('wt_1', 'Q.4 scheme is wrong'))
+  })
+
+  it("shows the student's chapter bars from the current marks, and the class's pooled bars on request", () => {
+    const tagged = test({ maxMarks: 6, scheme: { questions: [{ label: '1', maxMarks: 3, chapter: 'Optics' }, { label: '2', maxMarks: 3, chapter: 'Waves' }], choices: [] } })
+    const d = detail([grade(), grade({ position: 2, label: '2', awarded: 1, aiAwarded: 1 })])
+    d.sheets.push({ ...d.sheets[0], lwsId: 'L2', name: 'Ravi' })
+    d.grades.L2 = [grade({ lwsId: 'L2', awarded: 3, aiAwarded: 3 }), grade({ lwsId: 'L2', position: 2, label: '2', awarded: 3, aiAwarded: 3 })]
+    mockStore.writtenTestDetail = { wt_1: d }
+    render(<ReviewWrittenTestModal test={tagged} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    const mine = within(screen.getByRole('list', { name: 'Chapter-wise strength' })).getAllByRole('listitem').map(li => li.textContent)
+    expect(mine).toEqual([expect.stringMatching(/Waves.*1 \/ 3.*33%/), expect.stringMatching(/Optics.*2 \/ 3.*67%/)])
+    expect(screen.queryByRole('list', { name: 'The class, chapter by chapter' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /the class, chapter by chapter/i }))
+    const cls = within(screen.getByRole('list', { name: 'The class, chapter by chapter' })).getAllByRole('listitem').map(li => li.textContent)
+    expect(cls).toEqual([expect.stringMatching(/Waves.*4 \/ 6.*67%.*2 students/), expect.stringMatching(/Optics.*5 \/ 6.*83%.*2 students/)])
+  })
+
+  it('shows no chapter bars for a test with no chapters', () => {
+    mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.queryByRole('list', { name: 'Chapter-wise strength' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /the class, chapter by chapter/i })).toBeNull()
   })
 
   it('asks for a typed total when the sheet could not be read', async () => {
