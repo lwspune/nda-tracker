@@ -240,7 +240,9 @@ A teacher (for their own subject and batch, on their day page) or an admin (on t
 uploads a written test: the question paper (PDF, Word `.docx` or photos) and each student's answer
 sheet (PDF or photos, in page order), or a tick for absent. **The upload is saved as it goes
 (2026-12-28):** the details and paper make an `uploading` draft, each sheet and each absence is
-saved the moment it is picked, and the card's *Continue upload* reopens the draft another day;
+saved the moment it is picked (pages are added in several goes, numbered past the highest saved
+page, and removed one at a time; `files` order is page order), and the card's *Continue upload*
+reopens the draft another day;
 *Send to PYQ Vault* re-reads the saved rows and moves the test to `waiting` only when every
 student has a sheet or is absent, so the vault never sees a draft. The vault grades every sheet with its
 grading lane (`scripts/grading/` there), reading the marking scheme off the paper itself, and sends
