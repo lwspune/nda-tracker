@@ -1,3 +1,7 @@
+-- SUPERSEDED 2026-12-28 by supabase/tests/written_test_rounds.sql: the rounds
+-- migration changed the statuses, the send and the approve/publish functions
+-- this check drives, so it no longer runs against the live schema. Kept as the
+-- record of the 2026-12-27 behaviour.
 -- Behaviour check for written tests (migration 20261227120000).
 --
 -- Run it against the live project after the migration. It changes NOTHING: the

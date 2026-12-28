@@ -1,22 +1,24 @@
 import { describe, it, expect } from 'vitest'
 import { queueEntries, feedbackEntries, missingMarkedPages } from '../queue'
 
-const test = { id: 'wt_1', name: 'Unit test 2', test_date: '2026-12-20', subject: 'Maths', batch: 'NDA A', max_marks: 5, status: 'waiting',
-  created_by: 't@x', sent_back_reason: null, created_at: '2026-12-27T08:00:00Z',
+const test = { id: 'wt_1', name: 'Unit test 2', test_date: '2026-12-20', subject: 'Maths', batch: 'NDA A', max_marks: 5, status: 'open',
+  created_by: 't@x', created_at: '2026-12-27T08:00:00Z', scheme: null,
   paper_files: [{ path: 'wt_1/paper/01.pdf', name: 'qp.pdf', type: 'application/pdf', size: 9 }] }
 const sheets = [
-  { test_id: 'wt_1', lws_id: 'A', name: 'Asha', absent: false, files: [{ path: 'wt_1/sheets/A/01.jpg', name: 'a.jpg', type: 'image/jpeg', size: 5 }] },
-  { test_id: 'wt_1', lws_id: 'C', name: 'Chetan', absent: true, files: [] },
+  { test_id: 'wt_1', lws_id: 'A', name: 'Asha', absent: false, round: 1, files: [{ path: 'wt_1/sheets/A/01.jpg', name: 'a.jpg', type: 'image/jpeg', size: 5 }] },
+  { test_id: 'wt_1', lws_id: 'B', name: 'Bilal', absent: false, round: null, files: [{ path: 'wt_1/sheets/B/01.jpg', name: 'b.jpg', type: 'image/jpeg', size: 5 }] },
+  { test_id: 'wt_1', lws_id: 'C', name: 'Chetan', absent: true, round: null, files: [] },
 ]
 const urls = { 'wt_1/paper/01.pdf': 'https://s/p', 'wt_1/sheets/A/01.jpg': 'https://s/a' }
+const round1 = { test_id: 'wt_1', round: 1, status: 'waiting', regrade_reason: null }
 
 describe('queueEntries', () => {
-  it('gives PYQ Vault the test, the paper and each sheet by LWS ID, never a name', () => {
-    const { tests, skipped } = queueEntries([test], sheets, urls)
+  it('gives PYQ Vault one entry per waiting round: the paper and that round\'s sheets by LWS ID, never a name', () => {
+    const { tests, skipped } = queueEntries([test], [round1], sheets, urls)
     expect(skipped).toEqual([])
     expect(tests[0]).toEqual({
-      testId: 'wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 5,
-      status: 'waiting', sentBackReason: null, createdBy: 't@x',
+      testId: 'wt_1', round: 1, name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 5,
+      status: 'waiting', sentBackReason: null, createdBy: 't@x', scheme: null,
       paper: [{ path: 'wt_1/paper/01.pdf', name: 'qp.pdf', type: 'application/pdf', size: 9, url: 'https://s/p' }],
       sheets: [{ lwsId: 'A', files: [{ path: 'wt_1/sheets/A/01.jpg', name: 'a.jpg', type: 'image/jpeg', size: 5, url: 'https://s/a' }] }],
       absent: ['C'],
@@ -24,10 +26,18 @@ describe('queueEntries', () => {
     expect(JSON.stringify(tests)).not.toContain('Asha')
   })
 
+  it('gives a later round the scheme the test was graded with, and a send-back round its reason and no scheme', () => {
+    const graded = { ...test, scheme: { questions: [{ label: '1', maxMarks: 5 }], choices: [] } }
+    const late = queueEntries([graded], [{ ...round1, round: 2 }], [{ ...sheets[0], round: 2 }], urls).tests[0]
+    expect(late).toMatchObject({ round: 2, status: 'waiting', scheme: graded.scheme })
+    const back = queueEntries([graded], [{ ...round1, round: 3, regrade_reason: 'Q4 scheme' }], [{ ...sheets[0], round: 3 }], urls).tests[0]
+    expect(back).toMatchObject({ round: 3, status: 'returned', sentBackReason: 'Q4 scheme', scheme: null })
+  })
+
   it('holds back a test with a file that could not be linked, saying why', () => {
-    const { tests, skipped } = queueEntries([test], sheets, { 'wt_1/paper/01.pdf': 'https://s/p' })
+    const { tests, skipped } = queueEntries([test], [round1], sheets, { 'wt_1/paper/01.pdf': 'https://s/p' })
     expect(tests).toEqual([])
-    expect(skipped[0]).toMatchObject({ testId: 'wt_1' })
+    expect(skipped[0]).toMatchObject({ testId: 'wt_1', round: 1 })
     expect(skipped[0].reason).toMatch(/wt_1\/sheets\/A\/01\.jpg/)
   })
 })

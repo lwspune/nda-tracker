@@ -7,6 +7,9 @@ import ReviewWrittenTestModal from './ReviewWrittenTestModal'
 // Written tests graded by PYQ Vault (2026-12-27; CROSS_APP_SYNC.md section 4).
 // On the Exams page for admins (every test) and on the teacher's page (their
 // own). targets: the subject and batch pairs this person may upload for.
+// Graded in parts (2026-12-28): sheets go to PYQ Vault in rounds ("Add
+// sheets"), the teacher reviews each round as it comes back, and publishing
+// records the results; late sheets can be added and published again.
 
 const TONE = { green: 'text-green-800', amber: 'text-amber-800', neutral: 'text-ink-3' }
 
@@ -15,7 +18,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
   const exams = useStore(s => s.exams) ?? []
   const loadWrittenTests = useStore(s => s.loadWrittenTests)
   const deleteWrittenTest = useStore(s => s.deleteWrittenTest)
-  const approve = useStore(s => s.approveWrittenTest)
+  const publish = useStore(s => s.publishWrittenTest)
   const [uploadFor, setUploadFor] = useState(null)   // 'new' | the draft being continued
   const [reviewing, setReviewing] = useState(null)
   const [error, setError] = useState('')
@@ -31,7 +34,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
     setError(r.ok ? '' : r.error)
   }
   async function rerecord(t) {
-    const r = await approve(t, { mode, email, rerecord: true })
+    const r = await publish(t, { mode, email, rerecord: true })
     setError(r.ok ? '' : r.error)
   }
 
@@ -44,7 +47,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
         </button>
       </div>
       {mine.length === 0 ? (
-        <p className="mt-2 text-[12.5px] text-ink-3">Upload a test's paper and answer sheets. PYQ Vault grades them, you check the marks, and approving records the results.</p>
+        <p className="mt-2 text-[12.5px] text-ink-3">Upload a test's paper and answer sheets, all at once or a few at a time. PYQ Vault grades them, you check the marks, and publishing records the results.</p>
       ) : (
         <ul className="mt-2 flex flex-col divide-y divide-border">
           {mine.map(t => {
@@ -57,10 +60,13 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
                   <div className={TONE[st.tone]}>{st.label}</div>
                 </div>
                 <div className="ml-auto flex gap-2">
-                  {t.status === 'graded' && <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setReviewing(t)}>Review marks</button>}
+                  {(t.rounds ?? []).some(r => r.status === 'graded') && (
+                    <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setReviewing(t)} aria-label={`Review marks for ${t.name}`}>Review marks</button>
+                  )}
                   {t.status === 'approved' && !examIds.has(`exam_${t.id}`) && <button type="button" className="btn min-h-[40px] px-3" onClick={() => rerecord(t)}>Record results</button>}
                   {t.status === 'uploading' && <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setUploadFor(t)} aria-label={`Continue uploading ${t.name}`}>Continue upload</button>}
-                  {['uploading', 'waiting'].includes(t.status) && <button type="button" className="btn min-h-[40px] px-3" onClick={() => remove(t)} aria-label={`Delete ${t.name}`}>Delete</button>}
+                  {t.status !== 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={() => setUploadFor(t)} aria-label={`Add sheets to ${t.name}`}>Add sheets</button>}
+                  {t.status === 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={() => remove(t)} aria-label={`Delete ${t.name}`}>Delete</button>}
                 </div>
               </li>
             )

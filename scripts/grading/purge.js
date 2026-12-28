@@ -12,8 +12,8 @@
 //   npm run grading:purge -- --apply  # delete
 //
 // Written tests graded by PYQ Vault (2026-12-27) follow the same keep: each
-// sheet's scans and marked pages go GRADED_KEEP_DAYS after the test was
-// approved (pages_deleted_at), and an upload left in 'uploading' for
+// sheet's scans and marked pages go GRADED_KEEP_DAYS after the sheet was
+// published (pages_deleted_at), and an upload left in 'uploading' for
 // ABANDONED_DAYS is removed. The marks and the question paper stay.
 //
 // Idempotent: a purged submission carries scans_deleted_at and is skipped.
@@ -42,23 +42,18 @@ async function removeTestFiles(db, paths) {
 }
 
 async function purgeWrittenTests(db, cut, apply) {
-  const { data: old, error } = await db.from('written_tests').select('id')
-    .eq('status', 'approved').lt('approved_at', cut.graded).limit(500)
-  if (error) throw new Error(`written tests: ${error.message}`)
-  const ids = (old ?? []).map(t => t.id)
-  const sheets = []
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data, error: shErr } = await db.from('written_test_sheets')
-      .select('test_id, lws_id, absent, files, marked_pages')
-      .in('test_id', ids.slice(i, i + 100)).is('pages_deleted_at', null).eq('absent', false)
-    if (shErr) throw new Error(`written test sheets: ${shErr.message}`)
-    sheets.push(...(data ?? []))
-  }
+  // Per sheet, from its own publish (2026-12-28: a late sheet is published
+  // after the rest of its test).
+  const { data: rows, error } = await db.from('written_test_sheets')
+    .select('test_id, lws_id, absent, files, marked_pages')
+    .lt('published_at', cut.graded).is('pages_deleted_at', null).eq('absent', false).limit(500)
+  if (error) throw new Error(`written test sheets: ${error.message}`)
+  const sheets = rows ?? []
   const { data: stuck, error: stErr } = await db.from('written_tests').select('id, paper_files')
     .eq('status', 'uploading').lt('created_at', cut.abandoned).limit(500)
   if (stErr) throw new Error(`written tests: ${stErr.message}`)
 
-  console.log(`Written tests: ${sheets.length} sheet(s) past ${GRADED_KEEP_DAYS} days since approval; ${stuck.length} abandoned upload(s).`)
+  console.log(`Written tests: ${sheets.length} sheet(s) past ${GRADED_KEEP_DAYS} days since publishing; ${stuck.length} abandoned upload(s).`)
   if (!apply) return
 
   for (const s of sheets) {

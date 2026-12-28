@@ -1,14 +1,21 @@
 // The status line under a written test, for staff. PURE.
+//
+// Graded in parts (2026-12-28): the test says uploading / open / approved and
+// its rounds ([{ round, status, regradeReason, gradedAt }]) say where PYQ
+// Vault is. A round graded after the last publish holds late sheets.
 export function writtenTestStatus(test, { hasExam = false } = {}) {
-  switch (test.status) {
-    case 'uploading': return { label: 'Upload not finished', tone: 'amber' }
-    case 'waiting': return { label: 'Waiting for PYQ Vault', tone: 'neutral' }
-    case 'pulled': return { label: 'PYQ Vault is grading it', tone: 'neutral' }
-    case 'returned': return { label: 'Sent back to PYQ Vault', tone: 'neutral' }
-    case 'graded': return { label: 'Graded: review the marks', tone: 'amber' }
-    case 'approved': return hasExam
-      ? { label: 'Approved: results recorded', tone: 'green' }
-      : { label: 'Approved: results not recorded yet', tone: 'amber' }
-    default: return { label: test.status, tone: 'neutral' }
+  const rounds = test.rounds ?? []
+  const away = rounds.filter(r => r.status !== 'graded')
+  if (test.status === 'uploading') return { label: 'Upload not finished', tone: 'amber' }
+  if (away.some(r => r.regradeReason)) return { label: 'Sent back to PYQ Vault', tone: 'neutral' }
+  if (away.length) return { label: 'With PYQ Vault', tone: 'neutral' }
+  if (test.status === 'open') return { label: 'Graded: review, then publish', tone: 'amber' }
+  if (test.status === 'approved') {
+    const late = test.publishedAt && rounds.some(r => r.gradedAt && r.gradedAt > test.publishedAt)
+    if (late) return { label: 'Late sheets graded: review, then publish again', tone: 'amber' }
+    return hasExam
+      ? { label: 'Published: results recorded', tone: 'green' }
+      : { label: 'Published: results not recorded yet', tone: 'amber' }
   }
+  return { label: test.status, tone: 'neutral' }
 }

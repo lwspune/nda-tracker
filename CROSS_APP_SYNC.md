@@ -242,44 +242,61 @@ sheet (PDF or photos, in page order), or a tick for absent. **The upload is save
 (2026-12-28):** the details and paper make an `uploading` draft, each sheet and each absence is
 saved the moment it is picked (pages are added in several goes, numbered past the highest saved
 page, and removed one at a time; `files` order is page order), and the card's *Continue upload*
-reopens the draft another day;
-*Send to PYQ Vault* re-reads the saved rows and moves the test to `waiting` only when every
-student has a sheet or is absent, so the vault never sees a draft. The vault grades every sheet with its
-grading lane (`scripts/grading/` there), reading the marking scheme off the paper itself, and sends
-a report. The teacher checks every question: **accept**, or **change** the marks with a comment
-that goes to PYQ Vault only (`teacher_comment`, never shown to a student) and an optional note the
-student sees. **Approve** records the written exam (`exam_<testId>`, no parent messages); **Send
-back** asks the vault to grade the whole test again. The student portal shows the full report
-(final marks, reasons, the teacher's note, the marked pages with the final score on each).
+reopens the draft another day.
+
+**Graded in parts (2026-12-28).** *Send* takes every uploaded sheet not sent yet as a **round**
+(`written_test_rounds`, made by `written_test_send`); the rest can be uploaded and sent later as
+another round, so the vault never sees a half-uploaded sheet and a teacher never waits for the last
+student. The vault grades each round with its grading lane (`scripts/grading/` there): the FIRST
+round draws the marking scheme off the paper, and every later round is graded against that same
+scheme (the queue hands it over; `written_test_save_report` refuses a later round whose questions,
+marks or choices differ). The teacher checks every question as rounds come back: **accept**, or
+**change** the marks with a comment that goes to PYQ Vault only (`teacher_comment`, never shown to
+a student) and an optional note the student sees. **Publish** (`written_test_publish`) records the
+written exam (`exam_<testId>`, no parent messages) and opens the students' reports, after a confirm
+naming the batch's students with no sheet, who are recorded absent. A late sheet can be added
+after publishing, graded as its own round, and **published again** (the exam is rewritten with
+every published sheet). **Send back** (before the first publish, with no round at the vault) is a
+round of every sent sheet with a reason, graded afresh with a new scheme. The student portal shows
+a sheet's full report (final marks, reasons, the teacher's note, the marked pages with the final
+score on each) once that sheet is published (`written_test_sheets.published_at`).
 
 **Storage.** Private bucket `written-tests`: `<testId>/paper/01.pdf`, `<testId>/sheets/<lwsId>/01.jpg`,
-`<testId>/marked/<lwsId>/01.jpg`. Status `uploading` → `waiting` → `pulled` → `graded` →
-(`returned` → `pulled` → `graded`) → `approved`. Sheets and marked pages are deleted
+`<testId>/marked/<lwsId>/01.jpg`. Test status `uploading` (nothing sent) → `open` (sent; rounds
+come back, the teacher reviews) → `approved` (published at least once; late rounds may follow).
+Round status `waiting` → `pulled` → `graded`. A sent sheet is frozen: neither the teacher nor the
+storage policy can change its pages. Sheets and marked pages are deleted
 `GRADED_KEEP_DAYS` (600) after approval by `npm run grading:purge`; the marks stay.
 
 Every kind sits on `POST /api/quiz-import` (`api/_writtenTests.js`) and authenticates on
 `VAULT_SYNC_SECRET`.
 
 ```
-{ "kind": "wt-queue" }                       tests waiting or sent back
-→ 200 { ok, tests: [ { testId, name, date, subject, batch, maxMarks, status, sentBackReason,
+{ "kind": "wt-queue" }                       one entry per round waiting (a send-back round too)
+→ 200 { ok, tests: [ { testId, round, name, date, subject, batch, maxMarks,
+                       status: "waiting" | "returned", sentBackReason,
+                       scheme,          // the scheme to grade against; null on the first round and a send-back
                        createdBy, paper: [ { path, name, type, size, url } ],
-                       sheets: [ { lwsId, files: [ …same… ] } ], absent: [ lwsId ] } ],
-        skipped: [ { testId, reason } ] }
+                       sheets: [ { lwsId, files: [ …same… ] } ],   // this round's sheets only
+                       absent: [ lwsId ] } ],
+        skipped: [ { testId, round, reason } ] }
 
-{ "kind": "wt-pulled", "testId": "..." }      → 200 | 404 (not waiting or returned)
+{ "kind": "wt-pulled", "testId": "...", "round": 1 }   → 200 { ok, testId, round } | 404 (not waiting)
 
-{ "kind": "wt-upload-urls", "testId": "...", "pages": { "<lwsId>": 3 } }
+{ "kind": "wt-upload-urls", "testId": "...", "round": 1, "pages": { "<lwsId>": 3 } }
 → 200 { ok, uploads: { "<lwsId>": [ { page, path, token, signedUrl } ] } }   one per marked page
+→ 400 a student not in this round · 409 the round is not pulled
 
-{ "kind": "wt-report", "testId": "...",
+{ "kind": "wt-report", "testId": "...", "round": 1,
   "scheme": { "questions": [ { label, maxMarks, answer } ], "choices": [ { numbers: [label], attempt } ] },
   "sheets": [ { lwsId, status: "graded", wentWell, nextSteps, markedPages,
                 grades: [ { label, outcome, awarded, earned, missing, cause, topic, checkThis } ],
                 marks:  [ { page, label, kind, x, y, w, h, text, to: { x, y } } ] }
             | { lwsId, status: "unreadable", reason } ] }
-→ 200 { ok, testId, graded, unreadable }
-→ 422 { errors }   the report fails the check, or a marked page is not in storage; nothing written
+→ 200 { ok, testId, round, graded, unreadable }
+→ 422 { errors }   the report fails the check (it must cover exactly this round's sheets), or a
+                   marked page is not in storage; nothing written
+→ 500             the database refused it, e.g. a later round with a different scheme
 ```
 
 - **`url`s live 10 minutes** (the vault copies the files at once); upload URLs live 2 hours
@@ -291,13 +308,16 @@ Every kind sits on `POST /api/quiz-import` (`api/_writtenTests.js`) and authenti
   and every question in it gets a grade on every graded sheet. `outcome` is `scored`,
   `not_attempted` or `not_counted` (the alternative of an OR pair the student did not choose).
 - An **unreadable** sheet asks the teacher for a typed total.
-- A report replaces any earlier report for the test (after a send-back).
+- A report replaces any earlier grades of that round's sheets only; other rounds are untouched.
+  On a later round send the `scheme` the queue gave, unchanged (an `answer` may be reworded; labels,
+  marks and choices may not).
 
 **Feedback for the vault.** What teachers changed is how the grader improves:
 
 ```
-{ "kind": "wt-feedback" }   approved tests not yet acknowledged
-→ 200 { ok, feedback: [ { testId, name, date, subject, maxMarks, scheme, approvedAt, approvedBy, reviewed,
+{ "kind": "wt-feedback" }   published tests not yet acknowledged; a test comes again, whole,
+                            after each publish (key it by testId + publishedAt, dedupe the rows)
+→ 200 { ok, feedback: [ { testId, name, date, subject, maxMarks, scheme, approvedAt, publishedAt, approvedBy, reviewed,
                           changes: [ { lwsId, label, maxMarks, aiOutcome, aiAwarded, outcome, awarded, earned,
                                        missing, cause, topic, checkThis, comment, studentNote } ],
                           flaggedAccepted: [ { lwsId, label, awarded, checkThis, comment } ],

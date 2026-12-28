@@ -292,6 +292,16 @@ through `written_test_save_report` (service role only). Contract:
 behaviour check `supabase/tests/written_tests.sql`. Its storage policies were fixed by `20261228120000_written_tests_storage_fix.sql`
 (a bare `name` inside the `written_tests t` subquery bound to the test's name, so every staff
 upload was refused until 2026-12-28; behaviour check `supabase/tests/written_tests_storage.sql`).
+**Graded in parts (2026-12-28, `20261228140000_written_test_rounds.sql`, behaviour check
+`supabase/tests/written_test_rounds.sql`; it supersedes the status and write rules above):** each
+send is a row of `written_test_rounds` (`test_id, round`, status `waiting`→`pulled`→`graded`,
+`regrade_reason` on a send-back; read-only to staff, written only by the functions) and each sent
+sheet carries its `round`. Test status is `uploading`/`open`/`approved`; `published_at` (test and
+sheet) marks what students see. Staff write a sheet only while it is unsent (`round` and
+`published_at` null) and the test row only while `uploading`; storage follows the same rule through
+`written_test_file_writable(path)`. Functions: `written_test_send`, `written_test_save_report(test,
+round, scheme, sheets)`, `written_test_decide`, `written_test_set_total`, `written_test_send_back`
+(returns the round), `written_test_publish(test, absent)`; `written_test_approve` is gone.
 
 ### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
 

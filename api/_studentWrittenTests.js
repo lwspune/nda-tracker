@@ -1,5 +1,6 @@
-// A student's written tests graded by PYQ Vault, once their teacher approved
-// them (2026-12-27): the full report and the marked pages. Served from
+// A student's written tests graded by PYQ Vault, once their teacher published
+// them (2026-12-27; per sheet since 2026-12-28, when a late sheet can be graded
+// after the first publish): the full report and the marked pages. Served from
 // api/student-quizzes.js behind `kind: 'written-tests'` (12-function cap).
 //
 // Identity is the homework requests' (the student's own mobile plus their LWS
@@ -32,7 +33,7 @@ export async function handleStudentWrittenTests(supabase, body, res) {
 
   const { data: sheets, error: sErr } = await supabase.from('written_test_sheets')
     .select('test_id, lws_id, absent, went_well, next_steps, marked_pages, manual_total, pages_deleted_at')
-    .eq('lws_id', lwsId).eq('absent', false)
+    .eq('lws_id', lwsId).eq('absent', false).not('published_at', 'is', null)
   if (sErr) { console.error('[student-written-tests] sheets read failed:', sErr.message); return fail(res, 500, 'Could not load your tests') }
   if (!sheets?.length) return res.status(200).json({ reports: [] })
 

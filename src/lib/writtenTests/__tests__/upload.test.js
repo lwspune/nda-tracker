@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  WRITTEN_TESTS_BUCKET, PAPER_TYPES, SHEET_TYPES, TEST_STATUSES,
-  newTestId, writtenTestExamId, paperPath, sheetPath, markedPath, checkFiles, validateTestForm, draftProgress,
+  WRITTEN_TESTS_BUCKET, PAPER_TYPES, SHEET_TYPES, TEST_STATUSES, ROUND_STATUSES,
+  newTestId, writtenTestExamId, paperPath, sheetPath, markedPath, checkFiles, validateTestForm, sheetProgress, progressText,
 } from '../upload'
 
 const f = (name, type, size = 1000) => ({ name, type, size })
@@ -9,7 +9,8 @@ const f = (name, type, size = 1000) => ({ name, type, size })
 describe('written test files', () => {
   it('names the bucket and the statuses', () => {
     expect(WRITTEN_TESTS_BUCKET).toBe('written-tests')
-    expect(TEST_STATUSES).toEqual(['uploading', 'waiting', 'pulled', 'graded', 'returned', 'approved'])
+    expect(TEST_STATUSES).toEqual(['uploading', 'open', 'approved'])
+    expect(ROUND_STATUSES).toEqual(['waiting', 'pulled', 'graded'])
   })
 
   it('takes a Word paper but only PDFs and photos as answer sheets', () => {
@@ -46,25 +47,34 @@ describe('written test files', () => {
     expect(validateTestForm({ ...ok, date: '20-12-2026' }).error).toMatch(/date/i)
   })
 
-  it('is complete only when every student has a saved sheet or is saved absent, and one has a sheet', () => {
-    const roster = [{ lwsId: 'A', name: 'Asha' }, { lwsId: 'B', name: 'Bilal' }]
-    const sheet = (lwsId, over = {}) => ({ lwsId, name: lwsId, absent: false, files: [{ path: `wt_1/sheets/${lwsId}/01.jpg` }], ...over })
-    expect(draftProgress({ roster, saved: [sheet('A')] })).toEqual({
-      states: { A: 'uploaded', B: 'todo' }, extra: [], missing: ['Bilal'], withSheets: 1, done: 1, total: 2, complete: false,
-    })
-    expect(draftProgress({ roster, saved: [sheet('A'), sheet('B', { absent: true, files: [] })] }).complete).toBe(true)
-    expect(draftProgress({ roster, saved: [sheet('A', { absent: true, files: [] }), sheet('B', { absent: true, files: [] })] }).complete).toBe(false)
-    // A row with no files is not a sheet.
-    expect(draftProgress({ roster, saved: [sheet('A', { files: [] })] }).states.A).toBe('todo')
+  it('gives each student a state and counts what is ready to send', () => {
+    const roster = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(id => ({ lwsId: id, name: id }))
+    const f = [{ path: 'p' }]
+    const saved = [
+      { lwsId: 'A', absent: false, files: f, round: null },
+      { lwsId: 'B', absent: true, files: [], round: null },
+      { lwsId: 'C', absent: false, files: f, round: 1 },
+      { lwsId: 'D', absent: false, files: f, round: 2 },
+      { lwsId: 'E', absent: false, files: f, round: 1, publishedAt: '2026-12-28' },
+      { lwsId: 'F', absent: false, files: [], round: null },
+    ]
+    const p = sheetProgress({ roster, saved, rounds: { 1: 'graded', 2: 'waiting' } })
+    expect(p.states).toEqual({ A: 'uploaded', B: 'absent', C: 'graded', D: 'with_vault', E: 'published', F: 'todo', G: 'todo' })
+    expect(p).toMatchObject({ toSend: 1, todo: ['F', 'G'], total: 7, counts: { uploaded: 1, absent: 1, graded: 1, with_vault: 1, published: 1, todo: 2 } })
   })
 
-  it('keeps a saved sheet for a student who has left the batch, and counts it', () => {
-    const roster = [{ lwsId: 'A', name: 'Asha' }]
-    const p = draftProgress({ roster, saved: [
+  it('keeps a saved sheet for a student who has left the batch, and sends it too', () => {
+    const p = sheetProgress({ roster: [{ lwsId: 'A', name: 'Asha' }], saved: [
       { lwsId: 'A', name: 'Asha', absent: true, files: [] },
-      { lwsId: 'Z', name: 'Zara', absent: false, files: [{ path: 'wt_1/sheets/Z/01.jpg' }] },
-    ] })
+      { lwsId: 'Z', name: 'Zara', absent: false, files: [{ path: 'wt_1/sheets/Z/01.jpg' }], round: null },
+    ], rounds: {} })
     expect(p.extra.map(s => s.lwsId)).toEqual(['Z'])
-    expect(p).toMatchObject({ withSheets: 1, done: 1, total: 1, complete: true })
+    expect(p.toSend).toBe(1)
+  })
+
+  it('says the progress in one line, leaving out what is zero', () => {
+    const counts = { todo: 4, uploaded: 2, absent: 1, with_vault: 1, graded: 1, published: 1 }
+    expect(progressText({ toSend: 2, counts, todo: ['a', 'b', 'c', 'd'] })).toBe('2 ready to send · 3 sent · 1 absent · 4 to add')
+    expect(progressText({ toSend: 0, counts: { ...counts, absent: 0, with_vault: 0, graded: 0, published: 0 }, todo: [] })).toBe('0 ready to send')
   })
 })

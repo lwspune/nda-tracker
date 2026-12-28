@@ -7,7 +7,11 @@
 // the two copies the same.
 
 export const WRITTEN_TESTS_BUCKET = 'written-tests'
-export const TEST_STATUSES = ['uploading', 'waiting', 'pulled', 'graded', 'returned', 'approved']
+// 2026-12-28, graded in parts: a test is uploading (nothing sent), open (sent,
+// reviewed as rounds come back) or approved (published at least once). Each
+// send is a round, and the round carries PYQ Vault's progress.
+export const TEST_STATUSES = ['uploading', 'open', 'approved']
+export const ROUND_STATUSES = ['waiting', 'pulled', 'graded']
 export const MAX_FILE_BYTES = 20 * 1024 * 1024
 export const MAX_FILES = { paper: 30, sheet: 40 }
 
@@ -71,24 +75,44 @@ export function validateTestForm({ name, date, subject, batch, maxMarks }) {
   return { ok: true, test: { name: t(name), date: t(date), subject: t(subject), batch: t(batch), maxMarks: max } }
 }
 
-// Where a draft stands (2026-12-28: sheets are saved one by one, so a teacher
-// can upload over several sittings). saved: the test's sheet rows
-// [{ lwsId, name, absent, files }]. Complete = every student on the roster has
-// a saved sheet or is saved absent, and at least one sheet is in. A saved sheet
-// for a student who has since left the batch stays (`extra`) and counts.
-export function draftProgress({ roster, saved }) {
+// Where each student's sheet stands (2026-12-28: sheets are saved one by one
+// and sent to PYQ Vault in rounds). saved: the test's sheet rows
+// [{ lwsId, name, absent, files, round, publishedAt }]; rounds: { [round]: status }.
+// States: todo (nothing yet) · uploaded (saved, not sent) · absent ·
+// with_vault (sent, not back) · graded (back, not published) · published.
+// A saved sheet for a student who has since left the batch stays (`extra`).
+export function sheetState(s, rounds) {
+  if (!s) return 'todo'
+  if (s.absent) return 'absent'
+  if (s.publishedAt) return 'published'
+  if (s.round !== null && s.round !== undefined) return rounds?.[s.round] === 'graded' ? 'graded' : 'with_vault'
+  return (s.files ?? []).length > 0 ? 'uploaded' : 'todo'
+}
+
+export function sheetProgress({ roster, saved, rounds }) {
   const byId = new Map((saved ?? []).map(s => [s.lwsId, s]))
-  const hasSheet = s => !!s && !s.absent && (s.files ?? []).length > 0
+  const counts = { todo: 0, uploaded: 0, absent: 0, with_vault: 0, graded: 0, published: 0 }
   const states = {}
-  const missing = []
+  const todo = []
   for (const st of roster ?? []) {
-    const s = byId.get(st.lwsId)
-    states[st.lwsId] = s?.absent ? 'absent' : hasSheet(s) ? 'uploaded' : 'todo'
-    if (states[st.lwsId] === 'todo') missing.push(st.name)
+    const state = sheetState(byId.get(st.lwsId), rounds)
+    states[st.lwsId] = state
+    counts[state]++
+    if (state === 'todo') todo.push(st.name)
   }
   const onRoster = new Set((roster ?? []).map(st => st.lwsId))
-  const extra = (saved ?? []).filter(s => !onRoster.has(s.lwsId) && hasSheet(s))
-  const withSheets = (saved ?? []).filter(hasSheet).length
-  const total = (roster ?? []).length
-  return { states, extra, missing, withSheets, done: total - missing.length, total, complete: missing.length === 0 && withSheets > 0 }
+  const extra = (saved ?? []).filter(s => !onRoster.has(s.lwsId) && !['todo', 'absent'].includes(sheetState(s, rounds)))
+  const toSend = counts.uploaded + extra.filter(s => sheetState(s, rounds) === 'uploaded').length
+  return { states, counts, extra, todo, toSend, total: (roster ?? []).length }
+}
+
+// The progress line above the students. → '2 ready to send · 3 sent · 1 absent · 4 to add'
+export function progressText(p) {
+  const sent = p.counts.with_vault + p.counts.graded + p.counts.published
+  return [
+    `${p.toSend} ready to send`,
+    sent ? `${sent} sent` : null,
+    p.counts.absent ? `${p.counts.absent} absent` : null,
+    p.todo.length ? `${p.todo.length} to add` : null,
+  ].filter(Boolean).join(' · ')
 }
