@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
-import { ACCEPT, draftProgress } from '../../lib/writtenTests/upload'
+import { ACCEPT, sheetProgress, progressText } from '../../lib/writtenTests/upload'
 
 // Upload a written test for PYQ Vault to grade (2026-12-27): the question
 // paper and each student's answer sheet, or a tick for absent. The roster is
@@ -12,6 +12,10 @@ import { ACCEPT, draftProgress } from '../../lib/writtenTests/upload'
 // then each sheet uploads the moment it is picked and each Absent tick is
 // saved at once, so a teacher can close this and finish another day
 // ("Continue upload" on the card, which passes the draft as `test`).
+//
+// Graded in parts (2026-12-28): Send takes the sheets uploaded so far as a
+// round; the rest can be added and sent later ("Add sheets" on the card opens
+// this again). A sent sheet is locked here and shows where it is.
 //
 // targets: [{ key, subject, batchName }] the person may choose from (a
 // teacher's own subject and batch pairs; every pair for an admin).
@@ -138,6 +142,8 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
 }
 
 const files = n => `${n} ${n === 1 ? 'file' : 'files'}`
+const sheetsWord = n => `${n} ${n === 1 ? 'sheet' : 'sheets'}`
+const LOCKED_TEXT = { with_vault: 'With PYQ Vault', graded: 'Graded, to review', published: 'Published' }
 
 function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, onSent }) {
   const studentProfiles = useStore(s => s.studentProfiles)
@@ -149,6 +155,7 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
   const removeSheet = useStore(s => s.removeWrittenTestSheet)
   const sendWrittenTest = useStore(s => s.sendWrittenTest)
   const [saved, setSaved] = useState(isDraft ? null : [])   // null while a draft loads
+  const [rounds, setRounds] = useState({})                   // round -> status
   const [rowBusy, setRowBusy] = useState({})                // lwsId -> 'Uploading…' | 'Saving…'
   const [rowError, setRowError] = useState({})
   const [sending, setSending] = useState(false)
@@ -160,7 +167,8 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
     loadWrittenTestDetail(testId).then(d => {
       if (!live) return
       if (!d) { setError('Could not load what was saved. Close and try again.'); setSaved([]); return }
-      setSaved(d.sheets.map(s => ({ lwsId: s.lwsId, name: s.name, absent: s.absent, files: s.files })))
+      setSaved(d.sheets.map(s => ({ lwsId: s.lwsId, name: s.name, absent: s.absent, files: s.files, round: s.round ?? null, publishedAt: s.publishedAt ?? null })))
+      setRounds(d.rounds ?? {})
     })
     return () => { live = false }
   }, [isDraft, testId, loadWrittenTestDetail, setError])
@@ -173,7 +181,7 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
   }, [studentProfiles, info])
   const list = saved ?? []
   const savedOf = id => list.find(s => s.lwsId === id) ?? null
-  const progress = draftProgress({ roster, saved: list })
+  const progress = sheetProgress({ roster, saved: list, rounds })
   const anyBusy = Object.keys(rowBusy).length > 0
 
   const working = anyBusy || sending
@@ -224,15 +232,10 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
   // tracker draws no disabled style, so a switched-off button looked like a
   // broken one ("button not clicking").
   async function send() {
-    if (!progress.complete) {
-      setError(progress.withSheets === 0 && progress.missing.length === 0
-        ? 'Add at least one answer sheet.'
-        : `Add a sheet or tick absent for: ${progress.missing.join(', ')}.`)
-      return
-    }
+    if (progress.toSend === 0) { setError('Upload at least one sheet to send.'); return }
     setSending(true)
     setError('')
-    const r = await sendWrittenTest(testId, roster)
+    const r = await sendWrittenTest(testId)
     setSending(false)
     if (!r.ok) { setError(r.error); return }
     onSent?.(testId)
@@ -244,7 +247,7 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
       <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={working}>Finish later</button>
       <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={send}
               disabled={working || saved === null}>
-        {sending ? <><Spinner size="sm" /> Sending…</> : 'Send to PYQ Vault'}
+        {sending ? <><Spinner size="sm" /> Sending…</> : progress.toSend ? `Send ${sheetsWord(progress.toSend)} to PYQ Vault` : 'Send to PYQ Vault'}
       </button>
     </div>
   )
@@ -258,14 +261,14 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
             <div className="text-ink-3">{info.subject} · {info.batch} · {info.date} · {info.maxMarks} marks · paper: {files(info.paperCount)}</div>
           </div>
         )}
-        <p className="text-ink-2">Each sheet is saved as soon as you pick it. You can close this and finish later from the card.</p>
+        <p className="text-ink-2">Each sheet is saved as soon as you pick it. Send the sheets you have now and the rest later: results reach students only when you publish them.</p>
         {saved === null ? (
           <span className="text-ink-3"><Spinner size="sm" /> Loading what was saved…</span>
         ) : (
           <div className="flex flex-col gap-1">
             <div className="flex items-baseline gap-2">
               <span className="font-semibold">Answer sheets (PDF or photos, in page order)</span>
-              <span className="ml-auto text-ink-2" aria-live="polite">{progress.done} of {progress.total} done</span>
+              <span className="ml-auto text-ink-2" aria-live="polite">{progressText(progress)}</span>
             </div>
             {roster.length === 0 && <span className="text-ink-3">No students in {info?.batch}.</span>}
             <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
@@ -273,6 +276,15 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
                 const row = savedOf(s.lwsId)
                 const state = progress.states[s.lwsId]
                 const working = rowBusy[s.lwsId]
+                if (LOCKED_TEXT[state]) {
+                  return (
+                    <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                      <span className="min-w-[9rem] font-medium">{s.name}</span>
+                      <span className="text-ink-3">{files(row.files.length)}</span>
+                      <span className="ml-auto font-semibold text-ink-2">{LOCKED_TEXT[state]}</span>
+                    </li>
+                  )
+                }
                 return (
                   <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
                     <span className="min-w-[9rem] font-medium">{s.name}</span>
@@ -303,9 +315,15 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
               {progress.extra.map(s => (
                 <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
                   <span className="min-w-[9rem] font-medium">{s.name} <span className="font-normal text-amber-800">(no longer in {info?.batch})</span></span>
-                  <span className="text-ink-3">{rowBusy[s.lwsId] ?? `Uploaded · ${files(s.files.length)}`}</span>
-                  <button type="button" className="btn ml-auto min-h-[44px] px-3" disabled={!!rowBusy[s.lwsId]}
-                          onClick={() => remove(s)} aria-label={`Remove the sheet for ${s.name}`}>Remove</button>
+                  {s.round !== null && s.round !== undefined ? (
+                    <span className="ml-auto font-semibold text-ink-2">{s.publishedAt ? 'Published' : 'Sent'}</span>
+                  ) : (
+                    <>
+                      <span className="text-ink-3">{rowBusy[s.lwsId] ?? `Uploaded · ${files(s.files.length)}`}</span>
+                      <button type="button" className="btn ml-auto min-h-[44px] px-3" disabled={!!rowBusy[s.lwsId]}
+                              onClick={() => remove(s)} aria-label={`Remove the sheet for ${s.name}`}>Remove</button>
+                    </>
+                  )}
                   {rowError[s.lwsId] && <span role="alert" className="basis-full text-red-800">{rowError[s.lwsId]}</span>}
                 </li>
               ))}
@@ -313,8 +331,8 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
             {noId.length > 0 && (
               <span className="text-amber-800">No LWS ID, so not on this test: {noId.map(s => s.name).join(', ')}. Add the ID on the student's profile.</span>
             )}
-            {!progress.complete && progress.missing.length > 0 && (
-              <span className="text-ink-3">Still to add a sheet or tick absent: {progress.missing.length}</span>
+            {progress.todo.length > 0 && (
+              <span className="text-ink-3">No sheet yet: {progress.todo.join(', ')}. Add them later, or they are recorded absent when you publish.</span>
             )}
           </div>
         )}

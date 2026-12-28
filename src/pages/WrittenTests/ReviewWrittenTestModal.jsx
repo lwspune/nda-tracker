@@ -1,17 +1,40 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Alert, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
-import { sheetReview, planApproval, countedGrades } from '../../lib/writtenTests/review'
+import { sheetReview, planPublish, countedGrades } from '../../lib/writtenTests/review'
+import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { markedPageOverlays } from '../../lib/writtenTests/pages'
 import { MarkedPages } from '../Homework/MarkedPaperReport'
 
 // The teacher's review of a written test PYQ Vault graded (2026-12-27): for
 // each student, each question with PYQ Vault's marks and reasons. Accept them,
 // or change them: a change needs a comment, which goes to PYQ Vault only, and
-// may carry a note the student sees. Approve records the results; Send back
-// asks PYQ Vault to grade the whole test again.
+// may carry a note the student sees. Send back asks PYQ Vault to grade the
+// whole test again (before the first publish only).
+//
+// Graded in parts (2026-12-28): sheets come back round by round. Publish
+// records the results and opens the students' reports, after a confirm that
+// names the students with no sheet (recorded absent). Late sheets can be
+// reviewed and published again; a published sheet is read-only.
 
-const STATE_TEXT = { absent: 'Absent', needs_total: 'Needs a total', pending: 'To review', done: 'Reviewed', not_graded: 'Not graded' }
+const STATE_TEXT = {
+  absent: 'Absent', no_sheet: 'No sheet', not_sent: 'Not sent yet', with_vault: 'With PYQ Vault', needs_total: 'Needs a total',
+  pending: 'To review', done: 'Reviewed', published: 'Published', not_graded: 'Not graded',
+}
+const OPENABLE = new Set(['needs_total', 'pending', 'done', 'published'])
+
+function PublishedQuestion({ row }) {
+  return (
+    <li className="px-3 py-2 flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold">Q.{row.label}</span>
+        <span className="text-ink-2">{row.outcome === 'scored' ? `${row.awarded} / ${row.maxMarks}` : `not attempted / ${row.maxMarks}`}</span>
+        {row.decision === 'edited' && <span className="ml-auto text-[11.5px] font-semibold text-ink-3">Changed by you</span>}
+      </div>
+      {row.studentNote && <div className="text-ink-3">Note for the student: {row.studentNote}</div>}
+    </li>
+  )
+}
 
 function Question({ row, onDecide }) {
   const [value, setValue] = useState(row.awarded === null ? '' : String(row.awarded))
@@ -96,8 +119,10 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const decideQuestion = useStore(s => s.decideQuestion)
   const setSheetTotal = useStore(s => s.setSheetTotal)
   const sendBack = useStore(s => s.sendBackWrittenTest)
-  const approve = useStore(s => s.approveWrittenTest)
+  const publish = useStore(s => s.publishWrittenTest)
+  const studentProfiles = useStore(s => s.studentProfiles)
   const [picked, setPicked] = useState(null)
+  const [confirming, setConfirming] = useState(false)
   const [sendingBack, setSendingBack] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -106,14 +131,34 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   useEffect(() => { if (!detail) load(test.id) }, [detail, load, test.id])
 
   const sheets = useMemo(() => detail?.sheets ?? [], [detail])
-  const current = sheets.find(s => s.lwsId === picked) ?? sheets.find(s => !s.absent) ?? null
-  const plan = detail ? planApproval(test, sheets, detail.grades) : { blockers: ['Loading…'] }
+  const rounds = useMemo(() => detail?.rounds ?? {}, [detail])
+  const stateOf = s => sheetReview(s, detail?.grades?.[s.lwsId], rounds).state
+  const current = sheets.find(s => s.lwsId === picked)
+    ?? sheets.find(s => ['pending', 'needs_total'].includes(stateOf(s)))
+    ?? sheets.find(s => OPENABLE.has(stateOf(s))) ?? null
+  // Students of the batch with no sheet row at all: recorded absent on publish.
+  const missing = useMemo(() => {
+    const have = new Set(sheets.map(s => s.lwsId))
+    return buildOfflineRoster(studentProfiles ?? {}, [test.batch])
+      .filter(s => s.lwsId && !have.has(s.lwsId)).map(s => ({ lwsId: s.lwsId, name: s.name }))
+  }, [sheets, studentProfiles, test.batch])
+  const plan = detail ? planPublish(test, sheets, detail.grades, rounds, missing) : { blockers: ['Loading…'], absent: [], students: [], toPublish: 0 }
+  const again = test.status === 'approved'
+  const canSendBack = test.status === 'open' && Object.values(rounds).every(st => st === 'graded')
+  const currentPublished = current ? stateOf(current) === 'published' : false
 
-  async function doApprove() {
+  // Publish stays clickable and says what is left (the tracker draws no
+  // disabled style, 2026-12-28).
+  function askPublish() {
+    if (plan.blockers.length) { setError(`Before publishing: ${plan.blockers.join(' ')}`); return }
+    setError('')
+    setConfirming(true)
+  }
+  async function doPublish() {
     setBusy(true); setError('')
-    const r = await approve(test, { mode, email })
+    const r = await publish(test, { mode, email, missing })
     setBusy(false)
-    if (!r.ok) { setError(r.error); return }
+    if (!r.ok) { setError(r.error); setConfirming(false); return }
     onClose()
   }
   async function doSendBack() {
@@ -124,19 +169,31 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
     onClose()
   }
 
-  const footer = (
+  const footer = confirming ? (
     <div className="flex flex-col gap-2">
-      {plan.blockers.length > 0 && detail && <p className="text-[12px] text-ink-3">Before approving: {plan.blockers.join(' ')}</p>}
+      <p className="text-[13px] text-ink">
+        {again ? 'Publish again' : 'Publish results'} for {plan.students.length} {plan.students.length === 1 ? 'student' : 'students'}? Students see their reports and the marks are recorded.
+      </p>
+      {plan.absent.length > 0 && <p className="text-[13px] text-amber-800">Recorded absent (no sheet): {plan.absent.join(', ')}.</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+        <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={doPublish} disabled={busy}>
+          {busy ? <><Spinner size="sm" /> Publishing…</> : 'Yes, publish'}
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col gap-2">
       {sendingBack && (
         <textarea className="form-input min-h-[60px] text-[13px]" placeholder="What should PYQ Vault grade differently? (for example, the scheme for Q.4)"
                   value={reason} maxLength={1000} onChange={e => setReason(e.target.value)} aria-label="Why send it back" />
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {sendingBack
+        {canSendBack && (sendingBack
           ? <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={doSendBack} disabled={busy || !reason.trim()}>Send back to PYQ Vault</button>
-          : <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={() => setSendingBack(true)} disabled={busy}>Send back…</button>}
-        <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={doApprove} disabled={busy || plan.blockers.length > 0}>
-          Approve and record results
+          : <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={() => setSendingBack(true)} disabled={busy}>Send back…</button>)}
+        <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={askPublish} disabled={busy || !detail}>
+          {again ? 'Publish again' : 'Publish results'}
         </button>
       </div>
     </div>
@@ -152,21 +209,25 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
             <span className="font-semibold">Student</span>
             <select className="form-input min-h-[44px]" value={current?.lwsId ?? ''} onChange={e => setPicked(e.target.value)}>
               {sheets.map(s => (
-                <option key={s.lwsId} value={s.lwsId} disabled={s.absent}>
-                  {s.name} · {STATE_TEXT[sheetReview(s, detail.grades[s.lwsId]).state]}
+                <option key={s.lwsId} value={s.lwsId} disabled={!OPENABLE.has(stateOf(s))}>
+                  {s.name} · {STATE_TEXT[stateOf(s)]}
                 </option>
               ))}
             </select>
           </label>
-          {current && !current.graded && current.unreadableReason && (
+          {currentPublished && <p className="font-semibold text-green-800">Published. Marks can no longer change.</p>}
+          {currentPublished && !current.graded && current.manualTotal !== null && (
+            <p>Total you typed: {current.manualTotal} / {test.maxMarks}</p>
+          )}
+          {current && !currentPublished && !current.graded && current.unreadableReason && (
             <TypedTotal key={current.lwsId} test={test} sheet={current} onSave={(t, c) => setSheetTotal(test.id, current.lwsId, t, c)} />
           )}
           {current?.graded && (
             <>
               <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-                {countedGrades(detail.grades[current.lwsId] ?? [], test.scheme?.choices ?? []).map(row => (
-                  <Question key={`${current.lwsId}-${row.label}`} row={row} onDecide={(r, d) => decideQuestion(test.id, r, d)} />
-                ))}
+                {countedGrades(detail.grades[current.lwsId] ?? [], test.scheme?.choices ?? []).map(row => (currentPublished
+                  ? <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} />
+                  : <Question key={`${current.lwsId}-${row.label}`} row={row} onDecide={(r, d) => decideQuestion(test.id, r, d)} />))}
               </ul>
               {(detail.grades[current.lwsId] ?? []).filter(r => r.outcome === 'not_counted').map(r => (
                 <p key={r.label} className="text-ink-3">Q.{r.label} not counted: {r.missing}</p>

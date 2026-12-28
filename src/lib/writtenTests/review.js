@@ -4,7 +4,7 @@
 // Each question shows PYQ Vault's marks. The teacher accepts them or changes
 // them; a change needs a comment, which is PRIVATE (it comes back to PYQ Vault
 // to improve the grader and is never shown to a student), and may carry a note
-// for the student. Approval records the totals as a written exam, the same
+// for the student. Publishing records the totals as a written exam, the same
 // object `+ Offline marks` and Record-as-written-exam make. The exam row has
 // fixed columns (examSupabase.js), so the link back is written_tests.exam_id.
 import { buildOfflineStudentRows } from '../offlineRoster.js'
@@ -65,9 +65,17 @@ export function checkDecision({ row, awarded, comment, note }) {
   return { ok: true, decision, outcome, awarded: outcome === 'scored' ? awarded : null, comment: c || null, note: n || null }
 }
 
-// → { state: 'absent' | 'needs_total' | 'pending' | 'done' | 'not_graded', left }
-export function sheetReview(sheet, grades) {
+// rounds: { [round]: status }. → { state, left }. States: absent ·
+// no_sheet (a row with no pages) · not_sent · with_vault · needs_total ·
+// pending · done · published · not_graded (a graded round that left this
+// sheet ungraded; the database refuses that, so it is never expected).
+export function sheetReview(sheet, grades, rounds = {}) {
   if (sheet.absent) return { state: 'absent', left: 0 }
+  if (sheet.publishedAt) return { state: 'published', left: 0 }
+  if (sheet.round === null || sheet.round === undefined) {
+    return { state: (sheet.files ?? []).length ? 'not_sent' : 'no_sheet', left: 0 }
+  }
+  if (rounds?.[sheet.round] !== 'graded') return { state: 'with_vault', left: 0 }
   if (!sheet.graded) {
     if (sheet.unreadableReason) return { state: sheet.manualTotal === null || sheet.manualTotal === undefined ? 'needs_total' : 'done', left: 0 }
     return { state: 'not_graded', left: 0 }
@@ -76,25 +84,43 @@ export function sheetReview(sheet, grades) {
   return { state: left ? 'pending' : 'done', left }
 }
 
-// gradesByLws: { [lwsId]: grade rows }. → { blockers, students, absent }
-export function planApproval(test, sheets, gradesByLws) {
+const sheetMarks = (s, rows, choices) => (s.graded ? sheetTotal(rows, choices) : Number(s.manualTotal))
+const names = list => list.join(', ')
+
+// Publishing (2026-12-28) records the results once the teacher says so, and
+// can run again after late sheets. gradesByLws: { [lwsId]: grade rows };
+// missing: students of the batch with no sheet row [{ lwsId, name }].
+// → { blockers, students, absent, toPublish }. `students` is the whole result:
+// sheets published before plus the ones this publish adds.
+export function planPublish(test, sheets, gradesByLws, rounds = {}, missing = []) {
   const choices = test.scheme?.choices ?? []
-  const blockers = []
+  const withVault = []
+  const notSent = []
+  const review = []
   const roster = []
   const marks = {}
   const absent = []
+  let toPublish = 0
   for (const s of sheets ?? []) {
     const rows = gradesByLws?.[s.lwsId] ?? []
-    const r = sheetReview(s, rows)
-    if (r.state === 'absent') { absent.push(s.name); continue }
-    if (r.state === 'pending') { blockers.push(`${s.name}: ${plural(r.left, 'question', 'questions')} still to review.`); continue }
-    if (r.state === 'needs_total') { blockers.push(`${s.name}: type the total (PYQ Vault could not read the sheet).`); continue }
-    if (r.state === 'not_graded') { blockers.push(`${s.name}: no grade from PYQ Vault yet.`); continue }
+    const r = sheetReview(s, rows, rounds)
+    if (r.state === 'absent' || r.state === 'no_sheet') { absent.push(s.name); continue }
+    if (r.state === 'with_vault') { withVault.push(s.name); continue }
+    if (r.state === 'not_sent') { notSent.push(s.name); continue }
+    if (r.state === 'pending') { review.push(`${s.name}: ${plural(r.left, 'question', 'questions')} still to review.`); continue }
+    if (r.state === 'needs_total') { review.push(`${s.name}: type the total (PYQ Vault could not read the sheet).`); continue }
+    if (r.state === 'not_graded') { review.push(`${s.name}: no grade from PYQ Vault yet.`); continue }
+    if (r.state === 'done') toPublish++
     roster.push({ name: s.name })
-    marks[s.name] = String(s.graded ? sheetTotal(rows, choices) : Number(s.manualTotal))
+    marks[s.name] = String(sheetMarks(s, rows, choices))
   }
+  for (const m of missing ?? []) absent.push(m.name)
+  const blockers = []
+  if (withVault.length) blockers.push(`PYQ Vault still has ${plural(withVault.length, 'sheet', 'sheets')}: ${names(withVault)}.`)
+  if (notSent.length) blockers.push(`${plural(notSent.length, 'uploaded sheet', 'uploaded sheets')} not sent: ${names(notSent)}.`)
+  blockers.push(...review)
   if (!blockers.length && roster.length === 0) blockers.push('No sheet has marks yet.')
-  return { blockers, students: buildOfflineStudentRows(roster, marks), absent }
+  return { blockers, students: buildOfflineStudentRows(roster, marks), absent, toPublish }
 }
 
 // The exam object addExam/replaceExam take. `existing` (approved before, then

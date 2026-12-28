@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { countedGrades, sheetTotal, checkDecision, sheetReview, planApproval, buildWrittenTestExam } from '../review'
+import { countedGrades, sheetTotal, checkDecision, sheetReview, planPublish, buildWrittenTestExam } from '../review'
 
 const choices = [{ numbers: ['2', '3'], attempt: 1 }]
 const g = (label, maxMarks, outcome, awarded, extra = {}) =>
@@ -42,32 +42,53 @@ describe('checkDecision', () => {
   })
 })
 
-describe('sheetReview and planApproval', () => {
+describe('sheetReview and planPublish', () => {
   const test = { id: 'wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 5, scheme: { choices } }
+  const rounds = { 1: 'graded', 2: 'pulled' }
   const sheets = [
-    { lwsId: 'A', name: 'Asha', absent: false, graded: true },
-    { lwsId: 'B', name: 'Bilal', absent: true },
-    { lwsId: 'C', name: 'Chetan', absent: false, graded: false, unreadableReason: 'Too dark', manualTotal: null },
+    { lwsId: 'A', name: 'Asha', absent: false, graded: true, round: 1, publishedAt: null, files: [{}] },
+    { lwsId: 'B', name: 'Bilal', absent: true, round: null, publishedAt: null, files: [] },
+    { lwsId: 'C', name: 'Chetan', absent: false, graded: false, unreadableReason: 'Too dark', manualTotal: null, round: 1, publishedAt: null, files: [{}] },
+    { lwsId: 'D', name: 'Divya', absent: false, graded: false, round: 2, publishedAt: null, files: [{}] },
+    { lwsId: 'E', name: 'Esha', absent: false, graded: false, round: null, publishedAt: null, files: [{}] },
   ]
   const grades = { A: [g('1', 2, 'scored', 2, { decision: 'accepted' }), g('2', 3, 'scored', 1.5), g('3', 3, 'not_counted', null)] }
+  const done = { A: grades.A.map(r => ({ ...r, decision: r.outcome === 'not_counted' ? null : 'accepted' })) }
 
-  it('says what each sheet still needs', () => {
-    expect(sheetReview(sheets[0], grades.A).left).toBe(1)
-    expect(sheetReview(sheets[1], []).state).toBe('absent')
-    expect(sheetReview(sheets[2], []).state).toBe('needs_total')
+  it('says what each sheet still needs, including sheets not sent and sheets with PYQ Vault', () => {
+    expect(sheetReview(sheets[0], grades.A, rounds).left).toBe(1)
+    expect(sheetReview(sheets[1], [], rounds).state).toBe('absent')
+    expect(sheetReview(sheets[2], [], rounds).state).toBe('needs_total')
+    expect(sheetReview(sheets[3], [], rounds).state).toBe('with_vault')
+    expect(sheetReview(sheets[4], [], rounds).state).toBe('not_sent')
+    expect(sheetReview({ ...sheets[0], publishedAt: '2026-12-28' }, done.A, rounds).state).toBe('published')
   })
 
-  it('blocks approval until every question is reviewed and every unreadable sheet has a total', () => {
-    const plan = planApproval(test, sheets, grades)
-    expect(plan.blockers).toEqual(['Asha: 1 question still to review.', 'Chetan: type the total (PYQ Vault could not read the sheet).'])
+  it('blocks publishing while PYQ Vault has sheets, a sheet is not sent, or a review is left', () => {
+    const plan = planPublish(test, sheets, grades, rounds)
+    expect(plan.blockers).toEqual([
+      'PYQ Vault still has 1 sheet: Divya.',
+      '1 uploaded sheet not sent: Esha.',
+      'Asha: 1 question still to review.',
+      'Chetan: type the total (PYQ Vault could not read the sheet).',
+    ])
   })
 
-  it('records totals by name, the absent as absent', () => {
-    const done = { A: grades.A.map(r => ({ ...r, decision: r.outcome === 'not_counted' ? null : 'accepted' })) }
-    const plan = planApproval(test, [sheets[0], sheets[1], { ...sheets[2], manualTotal: 4 }], done)
+  it('publishes every reviewed sheet, keeps sheets published before, and lists the absent with students who have no sheet', () => {
+    const ready = [
+      sheets[0], sheets[1], { ...sheets[2], manualTotal: 4 },
+      { lwsId: 'P', name: 'Pooja', absent: false, graded: true, round: 1, publishedAt: '2026-12-27', files: [{}] },
+      { lwsId: 'T', name: 'Tara', absent: false, round: null, publishedAt: null, files: [] },
+    ]
+    const plan = planPublish(test, ready, { ...done, P: done.A }, { 1: 'graded' }, [{ lwsId: 'Z', name: 'Zoya' }])
     expect(plan.blockers).toEqual([])
-    expect(plan.absent).toEqual(['Bilal'])
-    expect(plan.students.map(s => [s.name, s.totalMarks])).toEqual([['Asha', 3.5], ['Chetan', 4]])
+    expect(plan.toPublish).toBe(2)
+    expect(plan.absent).toEqual(['Bilal', 'Tara', 'Zoya'])
+    expect(plan.students.map(s => [s.name, s.totalMarks])).toEqual([['Asha', 3.5], ['Chetan', 4], ['Pooja', 3.5]])
+  })
+
+  it('needs at least one sheet with marks', () => {
+    expect(planPublish(test, [sheets[1]], {}, {}).blockers).toEqual(['No sheet has marks yet.'])
   })
 
   it('builds the written exam the Exams page already shows', () => {

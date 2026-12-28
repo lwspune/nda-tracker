@@ -1,13 +1,15 @@
 import { supabase } from '../../lib/supabase'
 import { getSession } from './session'
 import {
-  WRITTEN_TESTS_BUCKET, MAX_FILES, checkFiles, validateTestForm, draftProgress, newTestId, paperPath, sheetPath, markedPath,
+  WRITTEN_TESTS_BUCKET, MAX_FILES, checkFiles, validateTestForm, newTestId, paperPath, sheetPath, markedPath,
 } from '../../lib/writtenTests/upload'
-import { checkDecision, planApproval, buildWrittenTestExam } from '../../lib/writtenTests/review'
+import { checkDecision, planPublish, buildWrittenTestExam } from '../../lib/writtenTests/review'
 
 // Written tests graded by PYQ Vault (2026-12-27; CROSS_APP_SYNC.md section 4).
-// Supabase only: PYQ Vault reads the files from Storage. Review, send-back and
-// approval go through the database functions, which re-check everything.
+// Supabase only: PYQ Vault reads the files from Storage. Sending, review,
+// send-back and publishing go through the database functions, which re-check
+// everything. Graded in parts (2026-12-28): each send is a round, and results
+// reach students only when the teacher publishes.
 
 const LINK_TTL_SECONDS = 3600
 const n = v => (v === null || v === undefined ? null : Number(v))
@@ -15,14 +17,17 @@ const n = v => (v === null || v === undefined ? null : Number(v))
 export const mapTest = r => ({
   id: r.id, name: r.name, date: r.test_date, subject: r.subject, batch: r.batch, maxMarks: n(r.max_marks),
   paperFiles: r.paper_files ?? [], status: r.status, source: r.source, createdBy: r.created_by ?? null,
-  scheme: r.scheme ?? null, sentBackReason: r.sent_back_reason ?? null, examId: r.exam_id ?? null,
-  gradedAt: r.graded_at ?? null, approvedAt: r.approved_at ?? null, createdAt: r.created_at,
+  scheme: r.scheme ?? null, examId: r.exam_id ?? null,
+  gradedAt: r.graded_at ?? null, approvedAt: r.approved_at ?? null, publishedAt: r.published_at ?? null, createdAt: r.created_at,
+})
+export const mapRound = r => ({
+  round: r.round, status: r.status, regradeReason: r.regrade_reason ?? null, sentAt: r.sent_at ?? null, gradedAt: r.graded_at ?? null,
 })
 export const mapSheet = r => ({
   lwsId: r.lws_id, name: r.name, absent: r.absent, files: r.files ?? [], graded: r.graded,
   unreadableReason: r.unreadable_reason ?? null, wentWell: r.went_well ?? '', nextSteps: r.next_steps ?? '',
   markedPages: r.marked_pages ?? 0, manualTotal: n(r.manual_total), manualComment: r.manual_comment ?? null,
-  pagesDeletedAt: r.pages_deleted_at ?? null,
+  pagesDeletedAt: r.pages_deleted_at ?? null, round: r.round ?? null, publishedAt: r.published_at ?? null,
 })
 export const mapGrade = r => ({
   lwsId: r.lws_id, position: r.position, label: r.label, maxMarks: n(r.max_marks),
@@ -41,19 +46,29 @@ const byLws = rows => {
 
 export const createWrittenTestsSlice = (set, get) => ({
   writtenTests: [],
-  writtenTestDetail: {},   // testId -> { sheets, grades: { lwsId: rows }, scores: { lwsId: marks }, pageUrls: { path: url } }
+  // testId -> { sheets, grades: { lwsId: rows }, rounds: { round: status }, scores: { lwsId: marks }, pageUrls: { path: url } }
+  writtenTestDetail: {},
 
+  // Each test carries its rounds ([{ round, status, regradeReason, gradedAt }]).
   async loadWrittenTests() {
     if (!supabase || !(await getSession())) return
     const { data, error } = await supabase.from('written_tests').select('*').order('created_at', { ascending: false }).limit(300)
     if (error) { console.error('[written tests] load failed:', error.message); return }
-    set({ writtenTests: (data ?? []).map(mapTest) })
+    const ids = (data ?? []).map(r => r.id)
+    const rounds = {}
+    if (ids.length) {
+      const { data: rs, error: rErr } = await supabase.from('written_test_rounds').select('*').in('test_id', ids)
+      if (rErr) console.error('[written tests] rounds load failed:', rErr.message)
+      for (const r of rs ?? []) (rounds[r.test_id] = rounds[r.test_id] || []).push(mapRound(r))
+    }
+    set({ writtenTests: (data ?? []).map(r => ({ ...mapTest(r), rounds: (rounds[r.id] ?? []).sort((a, b) => a.round - b.round) })) })
   },
 
   // Uploading is saved as it goes (2026-12-28), so a teacher can add the sheets
   // over several sittings: startWrittenTest saves the details and paper as a
   // draft (`uploading`), each sheet and each absence is saved on its own, and
-  // sendWrittenTest moves a complete draft to `waiting` for PYQ Vault.
+  // sendWrittenTest sends what is uploaded so far as a round (graded in parts,
+  // 2026-12-28); the rest can follow in later rounds.
 
   // form: { name, date, subject, batch, maxMarks }. → { ok, id } | { ok: false, error }
   async startWrittenTest({ form, paperFiles, mode, email }) {
@@ -173,29 +188,15 @@ export const createWrittenTestsSlice = (set, get) => ({
     return { ok: true }
   },
 
-  // Send a draft to PYQ Vault. Re-reads what is saved rather than trusting the
-  // screen, so a sheet that failed in another tab cannot slip through.
-  async sendWrittenTest(testId, roster) {
-    const [sh, ts] = await Promise.all([
-      supabase.from('written_test_sheets').select('lws_id, name, absent, files').eq('test_id', testId),
-      supabase.from('written_tests').select('status, paper_files').eq('id', testId),
-    ])
-    const err = sh.error ?? ts.error
-    if (err) return { ok: false, error: `Could not check the upload: ${err.message}` }
-    const test = (ts.data ?? [])[0]
-    if (!test || test.status !== 'uploading') return { ok: false, error: 'This test was already sent or deleted.' }
-    if ((test.paper_files ?? []).length === 0) return { ok: false, error: 'Add the question paper first.' }
-    const saved = (sh.data ?? []).map(r => ({ lwsId: r.lws_id, name: r.name, absent: r.absent, files: r.files ?? [] }))
-    const p = draftProgress({ roster, saved })
-    if (!p.complete) {
-      return { ok: false, error: p.withSheets === 0 ? 'Add at least one answer sheet.' : `Add a sheet or tick absent for: ${p.missing.join(', ')}.` }
-    }
-    const { data, error } = await supabase.from('written_tests').update({ status: 'waiting', updated_at: new Date().toISOString() })
-      .eq('id', testId).eq('status', 'uploading').select('id')
-    if (error) return { ok: false, error: `Could not send the test to PYQ Vault: ${error.message}` }
-    if (!(data ?? []).length) return { ok: false, error: 'This test was already sent or deleted.' }
+  // Send every uploaded sheet not sent yet to PYQ Vault, as a round. The
+  // database decides what goes (it re-reads the saved sheets), so a sheet
+  // still uploading in another tab cannot slip through half done.
+  // → { ok, round, sheets } | { ok: false, error }
+  async sendWrittenTest(testId) {
+    const { data, error } = await supabase.rpc('written_test_send', { p_test: testId })
+    if (error) return { ok: false, error: `Could not send to PYQ Vault: ${error.message}` }
     await get().loadWrittenTests()
-    return { ok: true }
+    return { ok: true, round: data?.round ?? null, sheets: data?.sheets ?? 0 }
   },
 
   async deleteWrittenTest(test) {
@@ -203,7 +204,7 @@ export const createWrittenTestsSlice = (set, get) => ({
     const paths = [...(test.paperFiles ?? []).map(f => f.path)]
     const { data: sh } = await supabase.from('written_test_sheets').select('files').eq('test_id', test.id)
     for (const s of sh ?? []) for (const f of s.files ?? []) paths.push(f.path)
-    const { error } = await supabase.from('written_tests').delete().eq('id', test.id).in('status', ['uploading', 'waiting'])
+    const { error } = await supabase.from('written_tests').delete().eq('id', test.id).eq('status', 'uploading')
     if (error) return { ok: false, error: error.message }
     if (paths.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(paths)
     await get().loadWrittenTests()
@@ -212,12 +213,13 @@ export const createWrittenTestsSlice = (set, get) => ({
 
   async loadWrittenTestDetail(testId) {
     if (!supabase || !(await getSession())) return null
-    const [sh, gr, mk] = await Promise.all([
+    const [sh, gr, mk, rd] = await Promise.all([
       supabase.from('written_test_sheets').select('*').eq('test_id', testId),
       supabase.from('written_test_grades').select('*').eq('test_id', testId),
       supabase.from('written_test_page_marks').select('lws_id, page, label, kind, x, y').eq('test_id', testId).eq('kind', 'score'),
+      supabase.from('written_test_rounds').select('*').eq('test_id', testId),
     ])
-    const err = sh.error ?? gr.error ?? mk.error
+    const err = sh.error ?? gr.error ?? mk.error ?? rd.error
     if (err) { console.error('[written tests] detail failed:', err.message); return null }
     const sheets = (sh.data ?? []).map(mapSheet).sort((a, b) => a.name.localeCompare(b.name))
     const paths = sheets.flatMap(s => (s.pagesDeletedAt ? [] : Array.from({ length: s.markedPages }, (_, i) => markedPath(testId, s.lwsId, i))))
@@ -229,7 +231,8 @@ export const createWrittenTestsSlice = (set, get) => ({
     }
     const scores = {}
     for (const m of mk.data ?? []) (scores[m.lws_id] = scores[m.lws_id] || []).push({ kind: m.kind, page: m.page, label: m.label, x: Number(m.x), y: Number(m.y) })
-    const detail = { sheets, grades: byLws((gr.data ?? []).map(mapGrade)), scores, pageUrls }
+    const rounds = Object.fromEntries((rd.data ?? []).map(r => [r.round, r.status]))
+    const detail = { sheets, grades: byLws((gr.data ?? []).map(mapGrade)), rounds, scores, pageUrls }
     set(s => ({ writtenTestDetail: { ...s.writtenTestDetail, [testId]: detail } }))
     return detail
   },
@@ -265,29 +268,36 @@ export const createWrittenTestsSlice = (set, get) => ({
   },
 
   async sendBackWrittenTest(testId, reason) {
-    const { error } = await supabase.rpc('written_test_send_back', { p_test: testId, p_reason: reason })
+    const { data, error } = await supabase.rpc('written_test_send_back', { p_test: testId, p_reason: reason })
     if (error) return { ok: false, error: error.message }
     await get().loadWrittenTests()
-    return { ok: true }
+    return { ok: true, round: data ?? null }
   },
 
-  // Approve, then write the result. Writing it again (`rerecord`) is safe: the
-  // exam id comes from the test id. Parents are not messaged (syncAbsences:
-  // false), the same as Written Quiz.
-  async approveWrittenTest(test, { mode, email, rerecord = false }) {
+  // Publish, then write the result (2026-12-28). The exam holds every
+  // published sheet, so publishing again after late sheets replaces it whole.
+  // missing: students of the batch with no sheet row, recorded absent.
+  // Writing it again (`rerecord`, when the exam write failed after a publish)
+  // uses the published sheets only and calls no database function. The exam
+  // id comes from the test id. Parents are not messaged (syncAbsences: false),
+  // the same as Written Quiz.
+  async publishWrittenTest(test, { mode, email, missing = [], rerecord = false }) {
     const det = get().writtenTestDetail[test.id] ?? await get().loadWrittenTestDetail(test.id)
     if (!det) return { ok: false, error: 'Could not load the grades.' }
-    const plan = planApproval(test, det.sheets, det.grades)
+    const sheets = rerecord ? det.sheets.filter(s => s.publishedAt) : det.sheets
+    const plan = planPublish(test, sheets, det.grades, det.rounds, rerecord ? [] : missing)
     if (plan.blockers.length) return { ok: false, error: plan.blockers.join(' ') }
     if (!rerecord) {
-      const { error } = await supabase.rpc('written_test_approve', { p_test: test.id })
+      const { error } = await supabase.rpc('written_test_publish', {
+        p_test: test.id, p_absent: (missing ?? []).map(m => ({ lwsId: m.lwsId, name: m.name })),
+      })
       if (error) return { ok: false, error: error.message }
     }
     const existing = get().exams.find(e => e.id === `exam_${test.id}`) ?? null
     const exam = buildWrittenTestExam(test, plan.students, { mode, email, createdBy: test.createdBy, existing })
     if (existing) get().replaceExam(existing.id, exam, { syncAbsences: false })
     else get().addExam(exam, { syncAbsences: false })
-    await get().loadWrittenTests()
+    await Promise.all([get().loadWrittenTests(), get().loadWrittenTestDetail(test.id)])
     return { ok: true, examId: exam.id, absent: plan.absent }
   },
 })

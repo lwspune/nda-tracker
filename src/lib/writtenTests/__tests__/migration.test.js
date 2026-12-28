@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { WRITTEN_TESTS_BUCKET, ALL_TYPES, MAX_FILE_BYTES, TEST_STATUSES, MAX_FILES } from '../upload'
+import { WRITTEN_TESTS_BUCKET, ALL_TYPES, MAX_FILE_BYTES, TEST_STATUSES, ROUND_STATUSES, MAX_FILES } from '../upload'
 import { OUTCOMES } from '../report'
 import { MAX_COMMENT_CHARS, MAX_NOTE_CHARS } from '../review'
 import { CAUSES } from '../../assignments/grade.js'
@@ -22,8 +22,7 @@ describe('written tests migration', () => {
     expect(flat).toContain(`('${WRITTEN_TESTS_BUCKET}', '${WRITTEN_TESTS_BUCKET}', false, ${MAX_FILE_BYTES}, ARRAY[${list(ALL_TYPES)}])`)
   })
 
-  it('allows exactly the JS statuses, outcomes and causes', () => {
-    expect(flat).toContain(`status IN (${list(TEST_STATUSES)})`)
+  it('allows exactly the JS outcomes and causes', () => {
     expect(flat).toContain(`ai_outcome IN (${list(OUTCOMES)})`)
     expect(flat).toContain(`cause IN (${list(CAUSES)})`)
   })
@@ -64,5 +63,32 @@ describe('written tests storage fix', () => {
     const policies = sql.slice(sql.indexOf('CREATE POLICY'))
     expect(policies.match(/storage\.foldername\(objects\.name\)/g)).toHaveLength(6)
     expect(policies).not.toMatch(/storage\.foldername\(name\)/)
+  })
+})
+
+// 2026-12-28: graded in parts. Test statuses and round statuses live here now.
+describe('written test rounds migration', () => {
+  const f = readdirSync(dir).find(x => x.endsWith('_written_test_rounds.sql'))
+  const sql = (f ? readFileSync(join(dir, f), 'utf8') : '').replace(/\s+/g, ' ')
+
+  it('exists, with its behaviour check', () => {
+    expect(f).toBeTruthy()
+    expect(readdirSync(join(process.cwd(), 'supabase', 'tests'))).toContain('written_test_rounds.sql')
+  })
+
+  it('allows exactly the JS test and round statuses', () => {
+    expect(sql).toContain(`CHECK (status IN (${list(TEST_STATUSES)}))`)
+    expect(sql).toContain(`CHECK (status IN (${list(ROUND_STATUSES)}))`)
+  })
+
+  it('turns RLS on for rounds and gives them no write policy', () => {
+    expect(sql).toContain('ALTER TABLE public.written_test_rounds ENABLE ROW LEVEL SECURITY')
+    expect(sql).not.toMatch(/ON public\.written_test_rounds FOR (INSERT|UPDATE|DELETE|ALL)/)
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_save_report(text, int, jsonb, jsonb) FROM public, anon, authenticated')
+  })
+
+  it('reads storage paths as objects.name only', () => {
+    expect(sql).toContain('written_test_file_writable(objects.name)')
+    expect(sql).not.toMatch(/foldername\(name\)/)
   })
 })

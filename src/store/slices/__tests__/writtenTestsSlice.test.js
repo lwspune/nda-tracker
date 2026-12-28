@@ -9,7 +9,7 @@ import { createWrittenTestsSlice } from '../writtenTestsSlice'
 
 // A fake Supabase that records every write in order. data: rows a read of
 // that table returns.
-function fake({ failUpload = false, rpcError = null, data = {} } = {}) {
+function fake({ failUpload = false, rpcError = null, rpcData = null, data = {} } = {}) {
   const log = []
   supabase.auth.getSession.mockResolvedValue({ data: { session: { user: { email: 't@x' } } } })
   supabase.from.mockImplementation(table => {
@@ -26,7 +26,7 @@ function fake({ failUpload = false, rpcError = null, data = {} } = {}) {
     upload: vi.fn(path => { log.push(['upload', path]); return Promise.resolve(failUpload && path.includes('/sheets/') ? { error: { message: 'too big' } } : { error: null }) }),
     remove: vi.fn(paths => { log.push(['remove', [...paths].sort()]); return Promise.resolve({ error: null }) }),
   }))
-  supabase.rpc.mockImplementation((name, args) => { log.push(['rpc', name, args.p_test]); return Promise.resolve({ error: rpcError }) })
+  supabase.rpc.mockImplementation((name, args) => { log.push(['rpc', name, args.p_test, ...(args.p_absent ? [args.p_absent] : [])]); return Promise.resolve({ data: rpcData, error: rpcError }) })
   return { log }
 }
 
@@ -40,7 +40,6 @@ function store(extra = {}) {
 
 const file = (name, type = 'image/jpeg') => ({ name, type, size: 100 })
 const form = { name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: '5' }
-const roster = [{ lwsId: 'A', name: 'Asha' }, { lwsId: 'B', name: 'Bilal' }]
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -146,63 +145,82 @@ describe('setWrittenTestAbsent', () => {
 })
 
 describe('sendWrittenTest', () => {
-  const saved = [
-    { test_id: 'wt_1', lws_id: 'A', name: 'Asha', absent: false, files: [{ path: 'wt_1/sheets/A/01.jpg' }] },
-  ]
-  const draft = [{ id: 'wt_1', status: 'uploading', paper_files: [{ path: 'wt_1/paper/01.pdf' }] }]
-
-  it('reads the saved sheets again and refuses while a student is still to do', async () => {
-    const { log } = fake({ data: { written_test_sheets: saved, written_tests: draft } })
-    const r = await store().get().sendWrittenTest('wt_1', roster)
-    expect(r.error).toMatch(/Bilal/)
-    expect(log.filter(l => l[0] === 'update')).toEqual([])
+  it('sends what is uploaded in one database call, which says the round', async () => {
+    const { log } = fake({ rpcData: { round: 2, sheets: 3 } })
+    const r = await store().get().sendWrittenTest('wt_1')
+    expect(r).toEqual({ ok: true, round: 2, sheets: 3 })
+    expect(log[0]).toEqual(['rpc', 'written_test_send', 'wt_1'])
   })
 
-  it('refuses a draft with no paper', async () => {
-    fake({ data: { written_test_sheets: saved, written_tests: [{ ...draft[0], paper_files: [] }] } })
-    const r = await store().get().sendWrittenTest('wt_1', roster.slice(0, 1))
-    expect(r.error).toMatch(/paper/i)
-  })
-
-  it('moves a complete draft to waiting', async () => {
-    const { log } = fake({ data: { written_test_sheets: [...saved, { test_id: 'wt_1', lws_id: 'B', name: 'Bilal', absent: true, files: [] }], written_tests: draft } })
-    const r = await store().get().sendWrittenTest('wt_1', roster)
-    expect(r.ok).toBe(true)
-    expect(log).toContainEqual(['update', 'written_tests', 'waiting'])
+  it('passes on the database refusal', async () => {
+    fake({ rpcError: { message: 'no new sheet to send' } })
+    expect((await store().get().sendWrittenTest('wt_1')).error).toMatch(/no new sheet/)
   })
 })
 
-describe('approveWrittenTest', () => {
+describe('publishWrittenTest', () => {
   const test = { id: 'wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 5, scheme: { choices: [] }, createdBy: 't@x' }
-  const row = (decision) => ({ lwsId: 'A', position: 1, label: '1', maxMarks: 5, aiOutcome: 'scored', aiAwarded: 4, outcome: 'scored', awarded: 4, decision })
-  const detail = decision => ({ sheets: [{ lwsId: 'A', name: 'Asha', absent: false, graded: true }, { lwsId: 'B', name: 'Bilal', absent: true }], grades: { A: [row(decision)] }, scores: {}, pageUrls: {} })
+  const row = (lwsId, decision) => ({ lwsId, position: 1, label: '1', maxMarks: 5, aiOutcome: 'scored', aiAwarded: 4, outcome: 'scored', awarded: 4, decision })
+  const detail = (decision, extra = []) => ({
+    sheets: [{ lwsId: 'A', name: 'Asha', absent: false, graded: true, round: 1, publishedAt: null, files: [{}] }, { lwsId: 'B', name: 'Bilal', absent: true, round: null }, ...extra],
+    grades: { A: [row('A', decision)], P: [row('P', 'accepted')] }, rounds: { 1: 'graded' }, scores: {}, pageUrls: {},
+  })
+  const missing = [{ lwsId: 'Z', name: 'Zoya' }]
 
   it('refuses while a question is unreviewed, without calling the database', async () => {
     const { log } = fake()
     const s = store({ writtenTestDetail: { wt_1: detail(null) } })
-    const r = await s.get().approveWrittenTest(test, { mode: 'teacher', email: 't@x' })
+    const r = await s.get().publishWrittenTest(test, { mode: 'teacher', email: 't@x', missing })
     expect(r.error).toMatch(/Asha: 1 question still to review/)
     expect(log).toEqual([])
     expect(s.get().addExam).not.toHaveBeenCalled()
   })
 
-  it('approves first, then writes the written exam without messaging parents', async () => {
+  it('publishes first, recording students with no sheet absent, then writes the written exam without messaging parents', async () => {
     const { log } = fake()
     const s = store({ writtenTestDetail: { wt_1: detail('accepted') } })
-    const r = await s.get().approveWrittenTest(test, { mode: 'teacher', email: 't@x' })
-    expect(r).toMatchObject({ ok: true, examId: 'exam_wt_1', absent: ['Bilal'] })
-    expect(log[0]).toEqual(['rpc', 'written_test_approve', 'wt_1'])
+    const r = await s.get().publishWrittenTest(test, { mode: 'teacher', email: 't@x', missing })
+    expect(r).toMatchObject({ ok: true, examId: 'exam_wt_1', absent: ['Bilal', 'Zoya'] })
+    expect(log[0]).toEqual(['rpc', 'written_test_publish', 'wt_1', [{ lwsId: 'Z', name: 'Zoya' }]])
     const [exam, opts] = s.get().addExam.mock.calls[0]
     expect(exam).toMatchObject({ id: 'exam_wt_1', maxMarks: 5, questions: [], students: [expect.objectContaining({ name: 'Asha', totalMarks: 4 })] })
     expect(opts).toEqual({ syncAbsences: false })
   })
 
-  it('writes no result when the database refuses the approval', async () => {
-    fake({ rpcError: { message: 'some questions are not reviewed yet' } })
+  it('publishing again after late sheets replaces the exam with every published sheet', async () => {
+    fake()
+    const pooja = { lwsId: 'P', name: 'Pooja', absent: false, graded: true, round: 1, publishedAt: '2026-12-27', files: [{}] }
+    const existing = { id: 'exam_wt_1', createdAt: '2026-12-27T00:00:00Z', students: [] }
+    const s = store({ writtenTestDetail: { wt_1: detail('accepted', [pooja]) }, exams: [existing] })
+    await s.get().publishWrittenTest(test, { mode: 'teacher', email: 't@x', missing: [] })
+    const [id, exam] = s.get().replaceExam.mock.calls[0]
+    expect(id).toBe('exam_wt_1')
+    expect(exam.students.map(x => x.name)).toEqual(['Asha', 'Pooja'])
+  })
+
+  it('recording again writes only the published sheets and calls no database function', async () => {
+    const { log } = fake()
+    const pooja = { lwsId: 'P', name: 'Pooja', absent: false, graded: true, round: 1, publishedAt: '2026-12-27', files: [{}] }
+    const s = store({ writtenTestDetail: { wt_1: detail(null, [pooja]) } })
+    const r = await s.get().publishWrittenTest(test, { mode: 'teacher', email: 't@x', rerecord: true })
+    expect(r.ok).toBe(true)
+    expect(log.some(l => l[0] === 'rpc')).toBe(false)
+    expect(s.get().addExam.mock.calls[0][0].students.map(x => x.name)).toEqual(['Pooja'])
+  })
+
+  it('writes no result when the database refuses', async () => {
+    fake({ rpcError: { message: 'PYQ Vault still has sheets from this test' } })
     const s = store({ writtenTestDetail: { wt_1: detail('accepted') } })
-    const r = await s.get().approveWrittenTest(test, { mode: 'teacher', email: 't@x' })
-    expect(r.error).toMatch(/not reviewed/)
+    const r = await s.get().publishWrittenTest(test, { mode: 'teacher', email: 't@x', missing: [] })
+    expect(r.error).toMatch(/PYQ Vault still has/)
     expect(s.get().addExam).not.toHaveBeenCalled()
+  })
+})
+
+describe('sendBackWrittenTest', () => {
+  it('returns the new round', async () => {
+    fake({ rpcData: 3 })
+    expect(await store().get().sendBackWrittenTest('wt_1', 'Q4')).toEqual({ ok: true, round: 3 })
   })
 })
 
