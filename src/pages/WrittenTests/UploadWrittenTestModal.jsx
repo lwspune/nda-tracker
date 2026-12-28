@@ -142,7 +142,9 @@ const files = n => `${n} ${n === 1 ? 'file' : 'files'}`
 function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, onSent }) {
   const studentProfiles = useStore(s => s.studentProfiles)
   const loadWrittenTestDetail = useStore(s => s.loadWrittenTestDetail)
-  const saveSheet = useStore(s => s.saveWrittenTestSheet)
+  const addPages = useStore(s => s.addWrittenTestPages)
+  const removePage = useStore(s => s.removeWrittenTestPage)
+  const signFiles = useStore(s => s.signWrittenTestFiles)
   const setAbsent = useStore(s => s.setWrittenTestAbsent)
   const removeSheet = useStore(s => s.removeWrittenTestSheet)
   const sendWrittenTest = useStore(s => s.sendWrittenTest)
@@ -150,6 +152,7 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
   const [rowBusy, setRowBusy] = useState({})                // lwsId -> 'Uploading…' | 'Saving…'
   const [rowError, setRowError] = useState({})
   const [sending, setSending] = useState(false)
+  const [open, setOpen] = useState({})                      // lwsId -> pages shown
 
   useEffect(() => {
     if (!isDraft) return
@@ -200,7 +203,8 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
 
   const pick = (student, picked) => {
     if (picked.length === 0) return
-    run(student, 'Uploading…', () => saveSheet(testId, student, picked, savedOf(student.lwsId)))
+    // Adds after the pages already saved (2026-12-28); it never replaces them.
+    run(student, 'Uploading…', () => addPages(testId, student, picked, savedOf(student.lwsId)))
   }
   const toggleAbsent = student => {
     const old = savedOf(student.lwsId)
@@ -210,6 +214,11 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
     const r = await removeSheet(testId, sheet)
     return r.ok ? { ok: true, sheet: null } : r
   })
+  const removeOne = (student, path) => run(student, 'Removing…', () => removePage(testId, student, savedOf(student.lwsId), path))
+  const removeAll = student => {
+    if (!window.confirm(`Remove all pages for ${student.name}?`)) return
+    remove(savedOf(student.lwsId))
+  }
 
   // The buttons stay clickable and say what is missing (2026-12-28): the
   // tracker draws no disabled style, so a switched-off button looked like a
@@ -270,14 +279,24 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
                     <input type="file" multiple accept={ACCEPT.sheet} disabled={state === 'absent' || !!working}
                            aria-label={`Answer sheet for ${s.name}`}
                            onChange={e => { pick(s, Array.from(e.target.files ?? [])); e.target.value = '' }} />
-                    <span className={state === 'uploaded' ? 'text-green-800' : 'text-ink-3'}>
-                      {working ? <><Spinner size="sm" /> {working}</> : state === 'uploaded' ? `Uploaded · ${files(row.files.length)}` : ''}
-                    </span>
+                    {working ? (
+                      <span className="text-ink-3"><Spinner size="sm" /> {working}</span>
+                    ) : state === 'uploaded' ? (
+                      <button type="button" aria-expanded={!!open[s.lwsId]} aria-label={`Show the pages for ${s.name}`}
+                              onClick={() => setOpen(prev => ({ ...prev, [s.lwsId]: !prev[s.lwsId] }))}
+                              className="min-h-[44px] rounded-md px-2 text-green-800 underline underline-offset-2 hover:text-green-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                        {`Uploaded · ${files(row.files.length)}`}
+                      </button>
+                    ) : null}
                     <label className="ml-auto flex items-center gap-1.5 min-h-[44px]">
                       <input type="checkbox" checked={state === 'absent'} disabled={!!working} onChange={() => toggleAbsent(s)} aria-label={`${s.name} was absent`} />
                       Absent
                     </label>
                     {rowError[s.lwsId] && <span role="alert" className="basis-full text-red-800">{rowError[s.lwsId]}</span>}
+                    {state === 'uploaded' && open[s.lwsId] && (
+                      <PagesPanel student={s} pages={row.files} sign={signFiles} disabled={!!working}
+                                  onRemove={path => removeOne(s, path)} onRemoveAll={() => removeAll(s)} />
+                    )}
                   </li>
                 )
               })}
@@ -301,5 +320,49 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
         )}
       </div>
     </ModalShell>
+  )
+}
+
+// A student's uploaded pages, in page order, each with Remove (2026-12-28: a
+// teacher could not see or take out a wrong photo). Links are signed on open
+// and for each page added while open.
+function PagesPanel({ student, pages, sign, disabled, onRemove, onRemoveAll }) {
+  const [urls, setUrls] = useState({})
+  const missing = pages.map(f => f.path).filter(p => !(p in urls))
+  const key = missing.join('|')
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    sign(key.split('|')).then(got => {
+      if (live) setUrls(prev => ({ ...prev, ...Object.fromEntries(key.split('|').map(p => [p, got?.[p] ?? null])) }))
+    })
+    return () => { live = false }
+  }, [key, sign])
+
+  return (
+    <div className="basis-full rounded-md bg-surface-2 p-3">
+      <ol className="flex flex-wrap gap-3">
+        {pages.map((f, i) => (
+          <li key={f.path} className="flex w-24 flex-col items-center gap-1">
+            {f.type?.startsWith('image/') && urls[f.path] ? (
+              <img src={urls[f.path]} alt={`Page ${i + 1} for ${student.name}`} loading="lazy"
+                   className="h-28 w-24 rounded border border-border object-cover" />
+            ) : (
+              <div className="flex h-28 w-24 items-center justify-center rounded border border-border bg-surface px-1 text-center text-[11px] text-ink-3 break-all">
+                {f.type === 'application/pdf' ? `PDF · ${f.name}` : f.name}
+              </div>
+            )}
+            <span className="text-[12px] text-ink-2">Page {i + 1}</span>
+            <button type="button" className="btn min-h-[36px] px-2 text-[12px]" disabled={disabled}
+                    onClick={() => onRemove(f.path)} aria-label={`Remove page ${i + 1} for ${student.name}`}>Remove</button>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-2 flex items-center gap-2">
+        <span className="text-ink-3">To add pages, pick more files on this row: they go after page {pages.length}.</span>
+        <button type="button" className="btn ml-auto min-h-[40px] px-3 text-[12px]" disabled={disabled}
+                onClick={onRemoveAll} aria-label={`Remove all pages for ${student.name}`}>Remove all</button>
+      </div>
+    </div>
   )
 }

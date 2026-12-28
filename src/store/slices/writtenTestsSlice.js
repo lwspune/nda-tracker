@@ -1,7 +1,7 @@
 import { supabase } from '../../lib/supabase'
 import { getSession } from './session'
 import {
-  WRITTEN_TESTS_BUCKET, checkFiles, validateTestForm, draftProgress, newTestId, paperPath, sheetPath, markedPath,
+  WRITTEN_TESTS_BUCKET, MAX_FILES, checkFiles, validateTestForm, draftProgress, newTestId, paperPath, sheetPath, markedPath,
 } from '../../lib/writtenTests/upload'
 import { checkDecision, planApproval, buildWrittenTestExam } from '../../lib/writtenTests/review'
 
@@ -95,32 +95,58 @@ export const createWrittenTestsSlice = (set, get) => ({
     return { ok: true, id }
   },
 
-  // One student's sheet, saved now. old: their saved row, if any (a replace).
-  // → { ok, sheet } | { ok: false, error, cleared }. When an upload fails the
-  // student is cleared (row and pages), so no half sheet is ever saved:
-  // a replace overwrites pages in place, so the old sheet cannot be kept.
-  async saveWrittenTestSheet(testId, student, files, old = null) {
+  // Add pages to a student's sheet (2026-12-28: a teacher adds photos in
+  // several goes and removes a wrong one). New pages go after the saved ones,
+  // numbered past the highest, so they never overwrite a saved page; if an
+  // upload fails only the new pages go and the saved sheet is untouched.
+  // old: their saved row, if any. → { ok, sheet } | { ok: false, error }
+  async addWrittenTestPages(testId, student, files, old = null) {
     const c = checkFiles(files, 'sheet')
     if (!c.ok) return c
-    const oldPaths = (old?.files ?? []).map(f => f.path)
-    const rows = c.files.map((f, i) => ({ path: sheetPath(testId, student.lwsId, i, f.ext), name: f.name, type: f.type, size: f.size }))
+    const had = old?.absent ? [] : (old?.files ?? [])
+    if (had.length + c.files.length > MAX_FILES.sheet) {
+      return { ok: false, error: `An answer sheet can have at most ${MAX_FILES.sheet} pages; ${had.length} are already in.` }
+    }
+    const highest = Math.max(0, ...had.map(f => Number((f.path.match(/\/(\d+)\.\w+$/) ?? [])[1]) || 0))
+    const rows = c.files.map((f, i) => ({ path: sheetPath(testId, student.lwsId, highest + i, f.ext), name: f.name, type: f.type, size: f.size }))
+    const uploaded = []
     try {
       for (let i = 0; i < rows.length; i++) {
+        uploaded.push(rows[i].path)
         const { error } = await supabase.storage.from(WRITTEN_TESTS_BUCKET).upload(rows[i].path, files[i], { contentType: rows[i].type, upsert: true })
         if (error) throw new Error(`Could not upload ${rows[i].name}: ${error.message}`)
       }
       const { error } = await supabase.from('written_test_sheets').upsert(
-        { test_id: testId, lws_id: student.lwsId, name: student.name, absent: false, files: rows }, { onConflict: 'test_id,lws_id' })
+        { test_id: testId, lws_id: student.lwsId, name: student.name, absent: false, files: [...had, ...rows] }, { onConflict: 'test_id,lws_id' })
       if (error) throw new Error(`Could not save the sheet: ${error.message}`)
     } catch (e) {
-      await supabase.from('written_test_sheets').delete().eq('test_id', testId).eq('lws_id', student.lwsId)
-      await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove([...new Set([...rows.map(r => r.path), ...oldPaths])])
-      return { ok: false, cleared: true, error: `${e.message}. Upload this sheet again.` }
+      await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(uploaded)
+      return { ok: false, error: `${e.message}. The pages already saved are kept; add the new ones again.` }
     }
-    const kept = new Set(rows.map(r => r.path))
-    const stale = oldPaths.filter(p => !kept.has(p))
-    if (stale.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(stale)
-    return { ok: true, sheet: { lwsId: student.lwsId, name: student.name, absent: false, files: rows } }
+    return { ok: true, sheet: { lwsId: student.lwsId, name: student.name, absent: false, files: [...had, ...rows] } }
+  },
+
+  // Remove one page. The row is saved first, then the file goes, so the sheet
+  // never points at a missing page. The last page: the row goes (to do again).
+  async removeWrittenTestPage(testId, student, old, path) {
+    const files = (old?.files ?? []).filter(f => f.path !== path)
+    const { error } = files.length
+      ? await supabase.from('written_test_sheets').upsert(
+        { test_id: testId, lws_id: student.lwsId, name: student.name, absent: false, files }, { onConflict: 'test_id,lws_id' })
+      : await supabase.from('written_test_sheets').delete().eq('test_id', testId).eq('lws_id', student.lwsId)
+    if (error) return { ok: false, error: `Could not remove the page: ${error.message}` }
+    await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove([path])
+    return { ok: true, sheet: files.length ? { lwsId: student.lwsId, name: student.name, absent: false, files } : null }
+  },
+
+  // Short-lived links to show uploaded pages. → { path: url }
+  async signWrittenTestFiles(paths) {
+    if (!paths?.length) return {}
+    const { data, error } = await supabase.storage.from(WRITTEN_TESTS_BUCKET).createSignedUrls(paths, LINK_TTL_SECONDS)
+    if (error) { console.error('[written tests] page signing failed:', error.message); return {} }
+    const out = {}
+    for (const d of data ?? []) if (d?.signedUrl) out[d.path] = d.signedUrl
+    return out
   },
 
   // Tick: saved absent (any pages already uploaded go). Untick: the row goes,
