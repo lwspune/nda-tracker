@@ -62,38 +62,69 @@ describe('startWrittenTest', () => {
   })
 })
 
-describe('saveWrittenTestSheet', () => {
+describe('addWrittenTestPages', () => {
   const asha = { lwsId: 'A', name: 'Asha' }
+  const page = n => ({ path: `wt_1/sheets/A/${n}.jpg`, name: `${n}.jpg`, type: 'image/jpeg', size: 100 })
 
-  it('uploads the pages, then saves the row', async () => {
+  it('uploads the first pages, then saves the row', async () => {
     const { log } = fake()
-    const r = await store().get().saveWrittenTestSheet('wt_1', asha, [file('p1.jpg'), file('p2.jpg')])
+    const r = await store().get().addWrittenTestPages('wt_1', asha, [file('p1.jpg'), file('p2.jpg')])
     expect(r.ok).toBe(true)
     expect(r.sheet).toMatchObject({ lwsId: 'A', absent: false, files: [{ path: 'wt_1/sheets/A/01.jpg' }, { path: 'wt_1/sheets/A/02.jpg' }] })
     expect(log).toEqual([['upload', 'wt_1/sheets/A/01.jpg'], ['upload', 'wt_1/sheets/A/02.jpg'], ['upsert', 'written_test_sheets', 'A', false, 2]])
   })
 
-  it('on a replace, removes the old pages the new sheet does not reuse', async () => {
+  it('adds after the pages already there, numbered past the highest, and removes nothing', async () => {
     const { log } = fake()
-    const old = { lwsId: 'A', absent: false, files: [{ path: 'wt_1/sheets/A/01.jpg' }, { path: 'wt_1/sheets/A/02.jpg' }] }
-    await store().get().saveWrittenTestSheet('wt_1', asha, [file('scan.pdf', 'application/pdf')], old)
-    expect(log.at(-1)).toEqual(['remove', ['wt_1/sheets/A/01.jpg', 'wt_1/sheets/A/02.jpg']])
+    const old = { lwsId: 'A', absent: false, files: [page('01'), page('03')] }
+    const r = await store().get().addWrittenTestPages('wt_1', asha, [file('scan.pdf', 'application/pdf')], old)
+    expect(r.sheet.files.map(f => f.path)).toEqual(['wt_1/sheets/A/01.jpg', 'wt_1/sheets/A/03.jpg', 'wt_1/sheets/A/04.pdf'])
+    expect(log).toEqual([['upload', 'wt_1/sheets/A/04.pdf'], ['upsert', 'written_test_sheets', 'A', false, 3]])
+  })
+
+  it('refuses more than 40 pages in all before uploading anything', async () => {
+    const { log } = fake()
+    const old = { lwsId: 'A', absent: false, files: Array.from({ length: 39 }, (_, i) => page(String(i + 1).padStart(2, '0'))) }
+    const r = await store().get().addWrittenTestPages('wt_1', asha, [file('a.jpg'), file('b.jpg')], old)
+    expect(r.error).toMatch(/40/)
+    expect(log).toEqual([])
   })
 
   it('checks the files before uploading anything', async () => {
     const { log } = fake()
-    const r = await store().get().saveWrittenTestSheet('wt_1', asha, [file('s.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')])
+    const r = await store().get().addWrittenTestPages('wt_1', asha, [file('s.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')])
     expect(r.error).toMatch(/s\.docx/)
     expect(log).toEqual([])
   })
 
-  it('when an upload fails, clears the student so no half sheet is left', async () => {
+  it('when an upload fails, removes only the new pages and keeps the saved ones', async () => {
     const { log } = fake({ failUpload: true })
-    const old = { lwsId: 'A', absent: false, files: [{ path: 'wt_1/sheets/A/02.jpg' }] }
-    const r = await store().get().saveWrittenTestSheet('wt_1', asha, [file('p1.jpg')], old)
-    expect(r).toMatchObject({ ok: false, cleared: true })
-    expect(r.error).toMatch(/p1\.jpg/)
-    expect(log.slice(-2)).toEqual([['delete', 'written_test_sheets'], ['remove', ['wt_1/sheets/A/01.jpg', 'wt_1/sheets/A/02.jpg']]])
+    const old = { lwsId: 'A', absent: false, files: [page('01')] }
+    const r = await store().get().addWrittenTestPages('wt_1', asha, [file('p2.jpg')], old)
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/p2\.jpg/)
+    expect(log.slice(-1)).toEqual([['remove', ['wt_1/sheets/A/02.jpg']]])
+    expect(log.some(l => l[0] === 'delete' || l[0] === 'upsert')).toBe(false)
+  })
+})
+
+describe('removeWrittenTestPage', () => {
+  const asha = { lwsId: 'A', name: 'Asha' }
+  const page = n => ({ path: `wt_1/sheets/A/${n}.jpg`, name: `${n}.jpg`, type: 'image/jpeg', size: 100 })
+
+  it('saves the sheet without that page, then deletes its file', async () => {
+    const { log } = fake()
+    const old = { lwsId: 'A', name: 'Asha', absent: false, files: [page('01'), page('02'), page('03')] }
+    const r = await store().get().removeWrittenTestPage('wt_1', asha, old, 'wt_1/sheets/A/02.jpg')
+    expect(r.sheet.files.map(f => f.path)).toEqual(['wt_1/sheets/A/01.jpg', 'wt_1/sheets/A/03.jpg'])
+    expect(log).toEqual([['upsert', 'written_test_sheets', 'A', false, 2], ['remove', ['wt_1/sheets/A/02.jpg']]])
+  })
+
+  it('removing the last page deletes the row, so the student is to do again', async () => {
+    const { log } = fake()
+    const r = await store().get().removeWrittenTestPage('wt_1', asha, { lwsId: 'A', absent: false, files: [page('01')] }, 'wt_1/sheets/A/01.jpg')
+    expect(r).toEqual({ ok: true, sheet: null })
+    expect(log).toEqual([['delete', 'written_test_sheets'], ['remove', ['wt_1/sheets/A/01.jpg']]])
   })
 })
 

@@ -18,7 +18,15 @@ beforeEach(() => {
     writtenTests: [], exams: [], studentProfiles: {}, writtenTestDetail: {},
     loadWrittenTests: vi.fn(), deleteWrittenTest: vi.fn(async () => ({ ok: true })),
     approveWrittenTest: vi.fn(async () => ({ ok: true })), startWrittenTest: vi.fn(async () => ({ ok: true, id: 'wt_9' })),
-    saveWrittenTestSheet: vi.fn(async (testId, s, files) => ({ ok: true, sheet: { lwsId: s.lwsId, name: s.name, absent: false, files: files.map((f, i) => ({ path: `${testId}/sheets/${s.lwsId}/0${i + 1}.pdf`, name: f.name })) } })),
+    addWrittenTestPages: vi.fn(async (testId, s, files, old) => {
+      const had = old?.files ?? []
+      return { ok: true, sheet: { lwsId: s.lwsId, name: s.name, absent: false, files: [...had, ...files.map((f, i) => ({ path: `${testId}/sheets/${s.lwsId}/0${had.length + i + 1}.pdf`, name: f.name, type: 'application/pdf' }))] } }
+    }),
+    removeWrittenTestPage: vi.fn(async (testId, s, old, path) => {
+      const files = old.files.filter(f => f.path !== path)
+      return { ok: true, sheet: files.length ? { ...old, files } : null }
+    }),
+    signWrittenTestFiles: vi.fn(async paths => Object.fromEntries(paths.map(p => [p, `https://signed/${p}`]))),
     setWrittenTestAbsent: vi.fn(async (testId, s, absent) => ({ ok: true, sheet: absent ? { lwsId: s.lwsId, name: s.name, absent: true, files: [] } : null })),
     removeWrittenTestSheet: vi.fn(async () => ({ ok: true })), sendWrittenTest: vi.fn(async () => ({ ok: true })),
     loadWrittenTestDetail: vi.fn(), decideQuestion: vi.fn(async () => ({ ok: true })),
@@ -135,7 +143,7 @@ describe('UploadWrittenTestModal', () => {
     await saveDetails()
     fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
     await screen.findByText('Uploaded · 1 file')
-    expect(mockStore.saveWrittenTestSheet).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' }), [expect.any(File)], null)
+    expect(mockStore.addWrittenTestPages).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' }), [expect.any(File)], null)
     const send = screen.getByRole('button', { name: 'Send to PYQ Vault' })
     // Clickable while a student is still to do: it says who, instead of doing nothing.
     expect(send.disabled).toBe(false)
@@ -153,11 +161,44 @@ describe('UploadWrittenTestModal', () => {
   })
 
   it('shows a failed upload on that student only', async () => {
-    mockStore.saveWrittenTestSheet = vi.fn(async () => ({ ok: false, cleared: true, error: 'Could not upload a.pdf: timeout' }))
+    mockStore.addWrittenTestPages = vi.fn(async () => ({ ok: false, error: 'Could not upload a.pdf: timeout' }))
     render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
     await saveDetails()
     fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
     expect((await screen.findByText(/timeout/)).textContent).toMatch(/a\.pdf/)
+    expect(screen.getByText('0 of 2 done')).toBeTruthy()
+  })
+
+  it('adds more pages after the ones already uploaded', async () => {
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    await saveDetails()
+    fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('p1.pdf'), pdf('p2.pdf')] } })
+    await screen.findByText('Uploaded · 2 files')
+    fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('p3.pdf')] } })
+    await screen.findByText('Uploaded · 3 files')
+    expect(mockStore.addWrittenTestPages.mock.calls[1][3].files).toHaveLength(2)
+  })
+
+  it('shows the pages in order, removes one, and removes all', async () => {
+    window.confirm = vi.fn(() => true)
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    await saveDetails()
+    fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('p1.pdf'), pdf('p2.pdf'), pdf('p3.pdf')] } })
+    await screen.findByText('Uploaded · 3 files')
+    const show = screen.getByRole('button', { name: 'Show the pages for Asha' })
+    expect(show.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(show)
+    expect(show.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(mockStore.signWrittenTestFiles).toHaveBeenCalledWith(['wt_9/sheets/L1/01.pdf', 'wt_9/sheets/L1/02.pdf', 'wt_9/sheets/L1/03.pdf']))
+    expect(screen.getByText('Page 1')).toBeTruthy()
+    expect(screen.getByText('Page 3')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove page 2 for Asha' }))
+    await screen.findByText('Uploaded · 2 files')
+    expect(mockStore.removeWrittenTestPage).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' }), expect.objectContaining({ lwsId: 'L1' }), 'wt_9/sheets/L1/02.pdf')
+    expect(screen.queryByText('Page 3')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove all pages for Asha' }))
+    await waitFor(() => expect(mockStore.removeWrittenTestSheet).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' })))
+    await waitFor(() => expect(screen.queryByText(/Uploaded ·/)).toBeNull())
     expect(screen.getByText('0 of 2 done')).toBeTruthy()
   })
 
