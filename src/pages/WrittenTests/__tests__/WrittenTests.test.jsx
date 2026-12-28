@@ -332,6 +332,36 @@ describe('ReviewWrittenTestModal', () => {
     expect(cls).toEqual([expect.stringMatching(/Waves.*4 \/ 6.*67%.*2 students/), expect.stringMatching(/Optics.*5 \/ 6.*83%.*2 students/)])
   })
 
+  // The student's answer under each question, cut from the marked page by
+  // where PYQ Vault put that question's marks (2026-12-28).
+  it("shows the student's answer cut from the marked page, and says when a question has none", () => {
+    const d = detail([grade(), grade({ position: 2, label: '2', aiOutcome: 'not_attempted', aiAwarded: null, outcome: 'not_attempted', awarded: null, earned: '', missing: '' })], { markedPages: 1 })
+    d.pageUrls = { 'wt_1/marked/L1/01.jpg': 'https://signed/p1' }
+    d.marks = { L1: [{ label: '1', page: 1, kind: 'tick', x: 30, y: 40, w: null, h: null, toX: null, toY: null }, { label: '1', page: 1, kind: 'score', x: 60, y: 40, w: null, h: null, toX: null, toY: null }] }
+    mockStore.writtenTestDetail = { wt_1: d }
+    render(<ReviewWrittenTestModal test={test({ maxMarks: 6, scheme: { questions: [], choices: [] } })} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    const link = screen.getByRole('link', { name: "Q.1: the student's answer on page 1. Open the page full size" })
+    expect(link.getAttribute('href')).toBe('https://signed/p1')
+    expect(link.querySelector('img').getAttribute('src')).toBe('https://signed/p1')
+    expect(within(link).getByText('2/3')).toBeTruthy()
+    expect(screen.getByText('No answer on the pages')).toBeTruthy()
+  })
+
+  it('cuts a long answer short until the teacher opens it', () => {
+    const d = detail([grade()], { markedPages: 2 })
+    d.pageUrls = { 'wt_1/marked/L1/01.jpg': 'https://signed/p1', 'wt_1/marked/L1/02.jpg': 'https://signed/p2' }
+    const mk = (page, kind, y) => ({ label: '1', page, kind, x: 50, y, w: null, h: null, toX: null, toY: null })
+    d.marks = { L1: [mk(1, 'tick', 30), mk(1, 'tick', 80), mk(2, 'score', 20)] }
+    mockStore.writtenTestDetail = { wt_1: d }
+    render(<ReviewWrittenTestModal test={test({ maxMarks: 3, scheme: { questions: [], choices: [] } })} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByText(/2 pages/)).toBeTruthy()
+    const more = screen.getByRole('button', { name: 'Show whole answer' })
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(more)
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getAllByRole('link', { name: /the student's answer on page/ })).toHaveLength(2)
+  })
+
   it('shows no chapter bars for a test with no chapters', () => {
     mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
     render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
