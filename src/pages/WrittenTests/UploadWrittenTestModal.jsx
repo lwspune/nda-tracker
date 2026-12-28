@@ -1,18 +1,42 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Alert, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
-import { ACCEPT, uploadCompletion } from '../../lib/writtenTests/upload'
+import { ACCEPT, draftProgress } from '../../lib/writtenTests/upload'
 
 // Upload a written test for PYQ Vault to grade (2026-12-27): the question
 // paper and each student's answer sheet, or a tick for absent. The roster is
 // the batch's, so which sheet is whose is settled here, not read off a page.
 //
+// Saved as it goes (2026-12-28): the details and paper make a draft first,
+// then each sheet uploads the moment it is picked and each Absent tick is
+// saved at once, so a teacher can close this and finish another day
+// ("Continue upload" on the card, which passes the draft as `test`).
+//
 // targets: [{ key, subject, batchName }] the person may choose from (a
 // teacher's own subject and batch pairs; every pair for an admin).
-export default function UploadWrittenTestModal({ targets, mode, email, onClose, onSaved }) {
-  const studentProfiles = useStore(s => s.studentProfiles)
-  const createWrittenTest = useStore(s => s.createWrittenTest)
+export default function UploadWrittenTestModal({ targets, mode, email, test = null, onClose, onSent }) {
+  const [testId, setTestId] = useState(test?.id ?? null)
+  const [info, setInfo] = useState(() => (test
+    ? { name: test.name, date: test.date, subject: test.subject, batch: test.batch, maxMarks: test.maxMarks, paperCount: (test.paperFiles ?? []).length }
+    : null))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const close = () => { if (!busy) onClose() }
+
+  return testId ? (
+    <SheetsStep testId={testId} info={info} isDraft={!!test} setBusy={setBusy}
+                error={error} setError={setError} onClose={close} onSent={onSent} />
+  ) : (
+    <DetailsStep targets={targets} mode={mode} email={email} busy={busy} setBusy={setBusy}
+                 error={error} setError={setError} onClose={close}
+                 onStarted={(id, saved) => { setInfo(saved); setTestId(id) }} />
+  )
+}
+
+function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onClose, onStarted }) {
+  const startWrittenTest = useStore(s => s.startWrittenTest)
   // Batch first (chips), then a short subject list for that batch: one list of
   // every subject x batch pair ran to dozens of rows for an admin.
   const batches = useMemo(() => [...new Set(targets.map(t => t.batchName))], [targets])
@@ -26,10 +50,6 @@ export default function UploadWrittenTestModal({ targets, mode, email, onClose, 
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [maxMarks, setMaxMarks] = useState('')
   const [paper, setPaper] = useState([])
-  const [sheets, setSheets] = useState({})
-  const [absent, setAbsent] = useState(() => new Set())
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
 
   const target = targets.find(t => t.batchName === batch && t.subject === subject) ?? null
   const subjects = batch ? subjectsIn(batch) : []
@@ -39,51 +59,32 @@ export default function UploadWrittenTestModal({ targets, mode, email, onClose, 
     const only = subjectsIn(b)
     setBatch(b)
     setSubject(only.length === 1 ? only[0] : '')
-    // A new batch is a new roster: sheets and ticks from the old one do not carry over.
-    setSheets({})
-    setAbsent(new Set())
   }
-  // A sheet is filed and recorded under the student's LWS ID, so a student
-  // without one cannot be graded here; they are named so the admin can fix it.
-  const [roster, noId] = useMemo(() => {
-    const all = target ? buildOfflineRoster(studentProfiles, [target.batchName]) : []
-    return [all.filter(s => s.lwsId), all.filter(s => !s.lwsId)]
-  }, [studentProfiles, target])
-  const done = uploadCompletion({ roster, sheets, absentIds: absent })
-
-  const toggleAbsent = id => setAbsent(prev => {
-    const next = new Set(prev)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    return next
-  })
 
   async function save() {
-    setSaving(true)
+    setBusy(true)
     setError('')
-    const r = await createWrittenTest({
-      form: { name, date, subject: target?.subject, batch: target?.batchName, maxMarks },
-      paperFiles: paper, roster, sheets, absentIds: absent, mode, email,
-    })
-    setSaving(false)
+    const form = { name, date, subject: target?.subject, batch: target?.batchName, maxMarks }
+    const r = await startWrittenTest({ form, paperFiles: paper, mode, email })
+    setBusy(false)
     if (!r.ok) { setError(r.error); return }
-    onSaved?.(r.id)
+    onStarted(r.id, { name: name.trim(), date, subject: target.subject, batch: target.batchName, maxMarks: Number(maxMarks), paperCount: paper.length })
   }
 
   const footer = (
     <div className="flex items-center justify-end gap-2">
-      <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={saving}>Cancel</button>
+      <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={busy}>Cancel</button>
       <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={save}
-              disabled={saving || !target || !done.complete || paper.length === 0}>
-        {saving ? <><Spinner size="sm" /> Uploading…</> : 'Send to PYQ Vault'}
+              disabled={busy || !target || !name.trim() || !maxMarks || paper.length === 0}>
+        {busy ? <><Spinner size="sm" /> Saving…</> : 'Save and add sheets'}
       </button>
     </div>
   )
 
   return (
-    <ModalShell title="Grade a written test" onClose={() => !saving && onClose()} footer={footer} wide>
+    <ModalShell title="Grade a written test" onClose={onClose} footer={footer} wide>
       <div className="flex flex-col gap-4 text-[13px]">
-        <p className="text-ink-2">PYQ Vault grades every sheet against the paper. You then check each question before the marks become results.</p>
+        <p className="text-ink-2">PYQ Vault grades every sheet against the paper. You then check each question before the marks become results. Sheets are saved as you add them, so you can finish later.</p>
         <div className="flex flex-col gap-1">
           <span className="font-semibold" id="wt-batch-label">Batch</span>
           {batches.length ? (
@@ -129,34 +130,161 @@ export default function UploadWrittenTestModal({ targets, mode, email, onClose, 
             {paper.length > 0 && <span className="text-ink-3">{paper.length} {paper.length === 1 ? 'file' : 'files'}</span>}
           </label>
         </div>
+        {error && <Alert type="error">{error}</Alert>}
+      </div>
+    </ModalShell>
+  )
+}
 
-        {target && (
+const files = n => `${n} ${n === 1 ? 'file' : 'files'}`
+
+function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, onSent }) {
+  const studentProfiles = useStore(s => s.studentProfiles)
+  const loadWrittenTestDetail = useStore(s => s.loadWrittenTestDetail)
+  const saveSheet = useStore(s => s.saveWrittenTestSheet)
+  const setAbsent = useStore(s => s.setWrittenTestAbsent)
+  const removeSheet = useStore(s => s.removeWrittenTestSheet)
+  const sendWrittenTest = useStore(s => s.sendWrittenTest)
+  const [saved, setSaved] = useState(isDraft ? null : [])   // null while a draft loads
+  const [rowBusy, setRowBusy] = useState({})                // lwsId -> 'Uploading…' | 'Saving…'
+  const [rowError, setRowError] = useState({})
+  const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    if (!isDraft) return
+    let live = true
+    loadWrittenTestDetail(testId).then(d => {
+      if (!live) return
+      if (!d) { setError('Could not load what was saved. Close and try again.'); setSaved([]); return }
+      setSaved(d.sheets.map(s => ({ lwsId: s.lwsId, name: s.name, absent: s.absent, files: s.files })))
+    })
+    return () => { live = false }
+  }, [isDraft, testId, loadWrittenTestDetail, setError])
+
+  // A sheet is filed and recorded under the student's LWS ID, so a student
+  // without one cannot be graded here; they are named so the admin can fix it.
+  const [roster, noId] = useMemo(() => {
+    const all = info?.batch ? buildOfflineRoster(studentProfiles, [info.batch]) : []
+    return [all.filter(s => s.lwsId), all.filter(s => !s.lwsId)]
+  }, [studentProfiles, info])
+  const list = saved ?? []
+  const savedOf = id => list.find(s => s.lwsId === id) ?? null
+  const progress = draftProgress({ roster, saved: list })
+  const anyBusy = Object.keys(rowBusy).length > 0
+
+  const working = anyBusy || sending
+  // The parent's close (the X) is blocked while anything is in flight; this
+  // step's own buttons read `working` directly, in the same render.
+  useEffect(() => { setBusy(working) }, [working, setBusy])
+
+  const put = (id, row) => setSaved(prev => [...(prev ?? []).filter(s => s.lwsId !== id), ...(row ? [row] : [])])
+  const mark = (id, label) => setRowBusy(prev => {
+    const next = { ...prev }
+    if (label) next[id] = label
+    else delete next[id]
+    return next
+  })
+
+  async function run(student, label, action) {
+    mark(student.lwsId, label)
+    setRowError(prev => ({ ...prev, [student.lwsId]: '' }))
+    const r = await action()
+    mark(student.lwsId, null)
+    if (r.ok) put(student.lwsId, r.sheet)
+    else {
+      if (r.cleared) put(student.lwsId, null)
+      setRowError(prev => ({ ...prev, [student.lwsId]: r.error }))
+    }
+  }
+
+  const pick = (student, picked) => {
+    if (picked.length === 0) return
+    run(student, 'Uploading…', () => saveSheet(testId, student, picked, savedOf(student.lwsId)))
+  }
+  const toggleAbsent = student => {
+    const old = savedOf(student.lwsId)
+    run(student, 'Saving…', () => setAbsent(testId, student, !old?.absent, old))
+  }
+  const remove = sheet => run(sheet, 'Removing…', async () => {
+    const r = await removeSheet(testId, sheet)
+    return r.ok ? { ok: true, sheet: null } : r
+  })
+
+  async function send() {
+    setSending(true)
+    setError('')
+    const r = await sendWrittenTest(testId, roster)
+    setSending(false)
+    if (!r.ok) { setError(r.error); return }
+    onSent?.(testId)
+  }
+
+  const footer = (
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={working}>Finish later</button>
+      <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={send}
+              disabled={working || saved === null || !progress.complete}>
+        {sending ? <><Spinner size="sm" /> Sending…</> : 'Send to PYQ Vault'}
+      </button>
+    </div>
+  )
+
+  return (
+    <ModalShell title="Grade a written test" onClose={onClose} footer={footer} wide>
+      <div className="flex flex-col gap-4 text-[13px]">
+        {info && (
+          <div>
+            <div className="font-semibold text-ink">{info.name}</div>
+            <div className="text-ink-3">{info.subject} · {info.batch} · {info.date} · {info.maxMarks} marks · paper: {files(info.paperCount)}</div>
+          </div>
+        )}
+        <p className="text-ink-2">Each sheet is saved as soon as you pick it. You can close this and finish later from the card.</p>
+        {saved === null ? (
+          <span className="text-ink-3"><Spinner size="sm" /> Loading what was saved…</span>
+        ) : (
           <div className="flex flex-col gap-1">
-            <span className="font-semibold">Answer sheets (PDF or photos, in page order)</span>
-            {roster.length === 0 && <span className="text-ink-3">No students in {target.batchName}.</span>}
+            <div className="flex items-baseline gap-2">
+              <span className="font-semibold">Answer sheets (PDF or photos, in page order)</span>
+              <span className="ml-auto text-ink-2" aria-live="polite">{progress.done} of {progress.total} done</span>
+            </div>
+            {roster.length === 0 && <span className="text-ink-3">No students in {info?.batch}.</span>}
             <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
               {roster.map(s => {
-                const files = sheets[s.lwsId] ?? []
-                const isAbsent = absent.has(s.lwsId)
+                const row = savedOf(s.lwsId)
+                const state = progress.states[s.lwsId]
+                const working = rowBusy[s.lwsId]
                 return (
                   <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
                     <span className="min-w-[9rem] font-medium">{s.name}</span>
-                    <input type="file" multiple accept={ACCEPT.sheet} disabled={isAbsent} aria-label={`Answer sheet for ${s.name}`}
-                           onChange={e => setSheets(prev => ({ ...prev, [s.lwsId]: Array.from(e.target.files ?? []) }))} />
-                    <span className="text-ink-3">{files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'}` : ''}</span>
+                    <input type="file" multiple accept={ACCEPT.sheet} disabled={state === 'absent' || !!working}
+                           aria-label={`Answer sheet for ${s.name}`}
+                           onChange={e => { pick(s, Array.from(e.target.files ?? [])); e.target.value = '' }} />
+                    <span className={state === 'uploaded' ? 'text-green-800' : 'text-ink-3'}>
+                      {working ? <><Spinner size="sm" /> {working}</> : state === 'uploaded' ? `Uploaded · ${files(row.files.length)}` : ''}
+                    </span>
                     <label className="ml-auto flex items-center gap-1.5 min-h-[44px]">
-                      <input type="checkbox" checked={isAbsent} onChange={() => toggleAbsent(s.lwsId)} aria-label={`${s.name} was absent`} />
+                      <input type="checkbox" checked={state === 'absent'} disabled={!!working} onChange={() => toggleAbsent(s)} aria-label={`${s.name} was absent`} />
                       Absent
                     </label>
+                    {rowError[s.lwsId] && <span role="alert" className="basis-full text-red-800">{rowError[s.lwsId]}</span>}
                   </li>
                 )
               })}
+              {progress.extra.map(s => (
+                <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <span className="min-w-[9rem] font-medium">{s.name} <span className="font-normal text-amber-800">(no longer in {info?.batch})</span></span>
+                  <span className="text-ink-3">{rowBusy[s.lwsId] ?? `Uploaded · ${files(s.files.length)}`}</span>
+                  <button type="button" className="btn ml-auto min-h-[44px] px-3" disabled={!!rowBusy[s.lwsId]}
+                          onClick={() => remove(s)} aria-label={`Remove the sheet for ${s.name}`}>Remove</button>
+                  {rowError[s.lwsId] && <span role="alert" className="basis-full text-red-800">{rowError[s.lwsId]}</span>}
+                </li>
+              ))}
             </ul>
             {noId.length > 0 && (
               <span className="text-amber-800">No LWS ID, so not on this test: {noId.map(s => s.name).join(', ')}. Add the ID on the student's profile.</span>
             )}
-            {!done.complete && done.missing.length > 0 && (
-              <span className="text-ink-3">Still to add a sheet or tick absent: {done.missing.length}</span>
+            {!progress.complete && progress.missing.length > 0 && (
+              <span className="text-ink-3">Still to add a sheet or tick absent: {progress.missing.length}</span>
             )}
           </div>
         )}

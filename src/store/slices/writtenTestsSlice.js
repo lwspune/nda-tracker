@@ -1,7 +1,7 @@
 import { supabase } from '../../lib/supabase'
 import { getSession } from './session'
 import {
-  WRITTEN_TESTS_BUCKET, checkFiles, validateTestForm, uploadCompletion, newTestId, paperPath, sheetPath, markedPath,
+  WRITTEN_TESTS_BUCKET, checkFiles, validateTestForm, draftProgress, newTestId, paperPath, sheetPath, markedPath,
 } from '../../lib/writtenTests/upload'
 import { checkDecision, planApproval, buildWrittenTestExam } from '../../lib/writtenTests/review'
 
@@ -50,24 +50,17 @@ export const createWrittenTestsSlice = (set, get) => ({
     set({ writtenTests: (data ?? []).map(mapTest) })
   },
 
-  // form: { name, date, subject, batch, maxMarks }. roster: [{ lwsId, name }].
-  // sheets: { lwsId: File[] }. → { ok, id } | { ok: false, error }
-  async createWrittenTest({ form, paperFiles, roster, sheets, absentIds, mode, email }) {
+  // Uploading is saved as it goes (2026-12-28), so a teacher can add the sheets
+  // over several sittings: startWrittenTest saves the details and paper as a
+  // draft (`uploading`), each sheet and each absence is saved on its own, and
+  // sendWrittenTest moves a complete draft to `waiting` for PYQ Vault.
+
+  // form: { name, date, subject, batch, maxMarks }. → { ok, id } | { ok: false, error }
+  async startWrittenTest({ form, paperFiles, mode, email }) {
     const checked = validateTestForm(form)
     if (!checked.ok) return checked
     const paper = checkFiles(paperFiles, 'paper')
     if (!paper.ok) return paper
-    const done = uploadCompletion({ roster, sheets, absentIds })
-    if (!done.complete) {
-      return { ok: false, error: done.withSheets === 0 ? 'Add at least one answer sheet.' : `Add a sheet or tick absent for: ${done.missing.join(', ')}.` }
-    }
-    const sheetMeta = {}
-    for (const s of roster) {
-      if (absentIds.has(s.lwsId)) continue
-      const c = checkFiles(sheets[s.lwsId], 'sheet')
-      if (!c.ok) return { ok: false, error: `${s.name}: ${c.error}` }
-      sheetMeta[s.lwsId] = c.files
-    }
     const session = supabase ? await getSession() : null
     if (!session) return { ok: false, error: 'Sign in again to upload the test.' }
 
@@ -81,42 +74,102 @@ export const createWrittenTestsSlice = (set, get) => ({
 
     const uploaded = []
     try {
-      const put = async (path, file) => {
-        const { error } = await supabase.storage.from(WRITTEN_TESTS_BUCKET).upload(path, file, { contentType: file.type, upsert: true })
-        if (error) throw new Error(`Could not upload ${file.name}: ${error.message}`)
-        uploaded.push(path)
-      }
       const paperRows = []
       for (let i = 0; i < paper.files.length; i++) {
         const f = paper.files[i]
         const path = paperPath(id, i, f.ext)
-        await put(path, paperFiles[i])
+        const { error } = await supabase.storage.from(WRITTEN_TESTS_BUCKET).upload(path, paperFiles[i], { contentType: f.type, upsert: true })
+        if (error) throw new Error(`Could not upload ${f.name}: ${error.message}`)
+        uploaded.push(path)
         paperRows.push({ path, name: f.name, type: f.type, size: f.size })
       }
-      const sheetRows = []
-      for (const s of roster) {
-        if (absentIds.has(s.lwsId)) { sheetRows.push({ test_id: id, lws_id: s.lwsId, name: s.name, absent: true, files: [] }); continue }
-        const files = []
-        for (let i = 0; i < sheetMeta[s.lwsId].length; i++) {
-          const f = sheetMeta[s.lwsId][i]
-          const path = sheetPath(id, s.lwsId, i, f.ext)
-          await put(path, sheets[s.lwsId][i])
-          files.push({ path, name: f.name, type: f.type, size: f.size })
-        }
-        sheetRows.push({ test_id: id, lws_id: s.lwsId, name: s.name, absent: false, files })
-      }
-      const { error: shErr } = await supabase.from('written_test_sheets').insert(sheetRows)
-      if (shErr) throw new Error(`Could not save the sheets: ${shErr.message}`)
-      const { error: upErr } = await supabase.from('written_tests').update({ paper_files: paperRows, status: 'waiting', updated_at: new Date().toISOString() }).eq('id', id)
-      if (upErr) throw new Error(`Could not send the test to PYQ Vault: ${upErr.message}`)
+      const { error: upErr } = await supabase.from('written_tests').update({ paper_files: paperRows, updated_at: new Date().toISOString() }).eq('id', id)
+      if (upErr) throw new Error(`Could not save the paper: ${upErr.message}`)
     } catch (e) {
-      // Leave nothing half made: the files and the row go (sheets cascade).
+      // No draft without its paper: the files and the row go.
       if (uploaded.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(uploaded)
       await supabase.from('written_tests').delete().eq('id', id)
       return { ok: false, error: e.message }
     }
     await get().loadWrittenTests()
     return { ok: true, id }
+  },
+
+  // One student's sheet, saved now. old: their saved row, if any (a replace).
+  // → { ok, sheet } | { ok: false, error, cleared }. When an upload fails the
+  // student is cleared (row and pages), so no half sheet is ever saved:
+  // a replace overwrites pages in place, so the old sheet cannot be kept.
+  async saveWrittenTestSheet(testId, student, files, old = null) {
+    const c = checkFiles(files, 'sheet')
+    if (!c.ok) return c
+    const oldPaths = (old?.files ?? []).map(f => f.path)
+    const rows = c.files.map((f, i) => ({ path: sheetPath(testId, student.lwsId, i, f.ext), name: f.name, type: f.type, size: f.size }))
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        const { error } = await supabase.storage.from(WRITTEN_TESTS_BUCKET).upload(rows[i].path, files[i], { contentType: rows[i].type, upsert: true })
+        if (error) throw new Error(`Could not upload ${rows[i].name}: ${error.message}`)
+      }
+      const { error } = await supabase.from('written_test_sheets').upsert(
+        { test_id: testId, lws_id: student.lwsId, name: student.name, absent: false, files: rows }, { onConflict: 'test_id,lws_id' })
+      if (error) throw new Error(`Could not save the sheet: ${error.message}`)
+    } catch (e) {
+      await supabase.from('written_test_sheets').delete().eq('test_id', testId).eq('lws_id', student.lwsId)
+      await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove([...new Set([...rows.map(r => r.path), ...oldPaths])])
+      return { ok: false, cleared: true, error: `${e.message}. Upload this sheet again.` }
+    }
+    const kept = new Set(rows.map(r => r.path))
+    const stale = oldPaths.filter(p => !kept.has(p))
+    if (stale.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(stale)
+    return { ok: true, sheet: { lwsId: student.lwsId, name: student.name, absent: false, files: rows } }
+  },
+
+  // Tick: saved absent (any pages already uploaded go). Untick: the row goes,
+  // so the student is to do again. → { ok, sheet: row | null } | { ok: false, error }
+  async setWrittenTestAbsent(testId, student, absent, old = null) {
+    const oldPaths = (old?.files ?? []).map(f => f.path)
+    if (absent) {
+      const { error } = await supabase.from('written_test_sheets').upsert(
+        { test_id: testId, lws_id: student.lwsId, name: student.name, absent: true, files: [] }, { onConflict: 'test_id,lws_id' })
+      if (error) return { ok: false, error: `Could not save: ${error.message}` }
+    } else {
+      const { error } = await supabase.from('written_test_sheets').delete().eq('test_id', testId).eq('lws_id', student.lwsId)
+      if (error) return { ok: false, error: `Could not save: ${error.message}` }
+    }
+    if (oldPaths.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(oldPaths)
+    return { ok: true, sheet: absent ? { lwsId: student.lwsId, name: student.name, absent: true, files: [] } : null }
+  },
+
+  async removeWrittenTestSheet(testId, sheet) {
+    const { error } = await supabase.from('written_test_sheets').delete().eq('test_id', testId).eq('lws_id', sheet.lwsId)
+    if (error) return { ok: false, error: `Could not remove: ${error.message}` }
+    const paths = (sheet.files ?? []).map(f => f.path)
+    if (paths.length) await supabase.storage.from(WRITTEN_TESTS_BUCKET).remove(paths)
+    return { ok: true }
+  },
+
+  // Send a draft to PYQ Vault. Re-reads what is saved rather than trusting the
+  // screen, so a sheet that failed in another tab cannot slip through.
+  async sendWrittenTest(testId, roster) {
+    const [sh, ts] = await Promise.all([
+      supabase.from('written_test_sheets').select('lws_id, name, absent, files').eq('test_id', testId),
+      supabase.from('written_tests').select('status, paper_files').eq('id', testId),
+    ])
+    const err = sh.error ?? ts.error
+    if (err) return { ok: false, error: `Could not check the upload: ${err.message}` }
+    const test = (ts.data ?? [])[0]
+    if (!test || test.status !== 'uploading') return { ok: false, error: 'This test was already sent or deleted.' }
+    if ((test.paper_files ?? []).length === 0) return { ok: false, error: 'Add the question paper first.' }
+    const saved = (sh.data ?? []).map(r => ({ lwsId: r.lws_id, name: r.name, absent: r.absent, files: r.files ?? [] }))
+    const p = draftProgress({ roster, saved })
+    if (!p.complete) {
+      return { ok: false, error: p.withSheets === 0 ? 'Add at least one answer sheet.' : `Add a sheet or tick absent for: ${p.missing.join(', ')}.` }
+    }
+    const { data, error } = await supabase.from('written_tests').update({ status: 'waiting', updated_at: new Date().toISOString() })
+      .eq('id', testId).eq('status', 'uploading').select('id')
+    if (error) return { ok: false, error: `Could not send the test to PYQ Vault: ${error.message}` }
+    if (!(data ?? []).length) return { ok: false, error: 'This test was already sent or deleted.' }
+    await get().loadWrittenTests()
+    return { ok: true }
   },
 
   async deleteWrittenTest(test) {

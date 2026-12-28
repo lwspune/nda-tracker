@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   WRITTEN_TESTS_BUCKET, PAPER_TYPES, SHEET_TYPES, TEST_STATUSES,
-  newTestId, writtenTestExamId, paperPath, sheetPath, markedPath, checkFiles, validateTestForm, uploadCompletion,
+  newTestId, writtenTestExamId, paperPath, sheetPath, markedPath, checkFiles, validateTestForm, draftProgress,
 } from '../upload'
 
 const f = (name, type, size = 1000) => ({ name, type, size })
@@ -46,11 +46,25 @@ describe('written test files', () => {
     expect(validateTestForm({ ...ok, date: '20-12-2026' }).error).toMatch(/date/i)
   })
 
-  it('is complete only when every student has a sheet or is ticked absent, and one has a sheet', () => {
+  it('is complete only when every student has a saved sheet or is saved absent, and one has a sheet', () => {
     const roster = [{ lwsId: 'A', name: 'Asha' }, { lwsId: 'B', name: 'Bilal' }]
-    expect(uploadCompletion({ roster, sheets: { A: [f('a.jpg', 'image/jpeg')] }, absentIds: new Set() }))
-      .toEqual({ complete: false, missing: ['Bilal'], withSheets: 1 })
-    expect(uploadCompletion({ roster, sheets: { A: [f('a.jpg', 'image/jpeg')] }, absentIds: new Set(['B']) }).complete).toBe(true)
-    expect(uploadCompletion({ roster, sheets: {}, absentIds: new Set(['A', 'B']) }).complete).toBe(false)
+    const sheet = (lwsId, over = {}) => ({ lwsId, name: lwsId, absent: false, files: [{ path: `wt_1/sheets/${lwsId}/01.jpg` }], ...over })
+    expect(draftProgress({ roster, saved: [sheet('A')] })).toEqual({
+      states: { A: 'uploaded', B: 'todo' }, extra: [], missing: ['Bilal'], withSheets: 1, done: 1, total: 2, complete: false,
+    })
+    expect(draftProgress({ roster, saved: [sheet('A'), sheet('B', { absent: true, files: [] })] }).complete).toBe(true)
+    expect(draftProgress({ roster, saved: [sheet('A', { absent: true, files: [] }), sheet('B', { absent: true, files: [] })] }).complete).toBe(false)
+    // A row with no files is not a sheet.
+    expect(draftProgress({ roster, saved: [sheet('A', { files: [] })] }).states.A).toBe('todo')
+  })
+
+  it('keeps a saved sheet for a student who has left the batch, and counts it', () => {
+    const roster = [{ lwsId: 'A', name: 'Asha' }]
+    const p = draftProgress({ roster, saved: [
+      { lwsId: 'A', name: 'Asha', absent: true, files: [] },
+      { lwsId: 'Z', name: 'Zara', absent: false, files: [{ path: 'wt_1/sheets/Z/01.jpg' }] },
+    ] })
+    expect(p.extra.map(s => s.lwsId)).toEqual(['Z'])
+    expect(p).toMatchObject({ withSheets: 1, done: 1, total: 1, complete: true })
   })
 })
