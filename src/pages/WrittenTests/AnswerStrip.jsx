@@ -16,14 +16,18 @@ function Strip({ s, label }) {
        aria-label={`Q.${label}: the student's answer on page ${s.page}. Open the page full size`}
        className="relative block overflow-hidden rounded-lg border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
        style={{ aspectRatio: `${(aspect * w) / h}` }}>
-      <img src={s.url} alt="" loading="lazy" className="absolute max-w-none"
+      {/* Full size from the start and loaded at once: on an iPhone a lazy image
+          that sat zero-high above the strip, clipped, was never loaded
+          (2026-12-28). Every strip of a page shares its one link, so the page
+          downloads once. */}
+      <img src={s.url} alt="" className="absolute max-w-none"
            onLoad={e => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setAspect(i.naturalWidth / i.naturalHeight) }}
-           style={{ width: `${10000 / w}%`, left: `${(-s.left * 100) / w}%`, top: `${(-s.top * 100) / h}%` }} />
+           style={{ width: `${10000 / w}%`, height: `${10000 / h}%`, left: `${(-s.left * 100) / w}%`, top: `${(-s.top * 100) / h}%` }} />
       {s.scores.map((x, j) => (
         <span key={j} className="absolute -translate-x-1/2 -translate-y-1/2 rounded border-2 border-red-700 bg-white/90 px-1.5 font-mono text-[12px] font-bold text-red-700"
-              style={{ left: `${x.x}%`, top: `${x.y}%` }}>{x.text}</span>
+              style={{ left: `${Math.min(90, Math.max(10, x.x))}%`, top: `${Math.min(80, Math.max(20, x.y))}%` }}>{x.text}</span>
       ))}
-      <span className="absolute right-1 top-1 rounded bg-white/90 px-1.5 text-[10.5px] text-ink-2">page {s.page}</span>
+      <span className="absolute bottom-1 left-1 rounded bg-white/90 px-1.5 text-[10.5px] text-ink-2">page {s.page}</span>
     </a>
   )
 }

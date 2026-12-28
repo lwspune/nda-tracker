@@ -342,7 +342,12 @@ describe('ReviewWrittenTestModal', () => {
     render(<ReviewWrittenTestModal test={test({ maxMarks: 6, scheme: { questions: [], choices: [] } })} mode="teacher" email="t@x.in" onClose={() => {}} />)
     const link = screen.getByRole('link', { name: "Q.1: the student's answer on page 1. Open the page full size" })
     expect(link.getAttribute('href')).toBe('https://signed/p1')
-    expect(link.querySelector('img').getAttribute('src')).toBe('https://signed/p1')
+    const img = link.querySelector('img')
+    expect(img.getAttribute('src')).toBe('https://signed/p1')
+    // Safari never loaded a lazy image that sat, zero-high, outside the strip
+    // (2026-12-28, iPhone): the image loads at once and has its full size.
+    expect(img.getAttribute('loading')).not.toBe('lazy')
+    expect(img.style.height).toMatch(/%$/)
     expect(within(link).getByText('2/3')).toBeTruthy()
     expect(screen.getByText('No answer on the pages')).toBeTruthy()
   })
