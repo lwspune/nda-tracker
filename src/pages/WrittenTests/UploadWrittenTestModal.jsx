@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ModalShell, Alert, Spinner } from '../../components/ui'
+import { ModalShell, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { ACCEPT, draftProgress } from '../../lib/writtenTests/upload'
@@ -71,11 +71,13 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
     onStarted(r.id, { name: name.trim(), date, subject: target.subject, batch: target.batchName, maxMarks: Number(maxMarks), paperCount: paper.length })
   }
 
+  // The reason sits in the footer, beside the button, so it is in view however far the form is scrolled.
   const footer = (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {error && <p role="alert" className="basis-full text-right text-[13px] text-red-800">{error}</p>}
       <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={busy}>Cancel</button>
       <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={save}
-              disabled={busy || !target || !name.trim() || !maxMarks || paper.length === 0}>
+              disabled={busy}>
         {busy ? <><Spinner size="sm" /> Saving…</> : 'Save and add sheets'}
       </button>
     </div>
@@ -130,7 +132,6 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
             {paper.length > 0 && <span className="text-ink-3">{paper.length} {paper.length === 1 ? 'file' : 'files'}</span>}
           </label>
         </div>
-        {error && <Alert type="error">{error}</Alert>}
       </div>
     </ModalShell>
   )
@@ -210,7 +211,16 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
     return r.ok ? { ok: true, sheet: null } : r
   })
 
+  // The buttons stay clickable and say what is missing (2026-12-28): the
+  // tracker draws no disabled style, so a switched-off button looked like a
+  // broken one ("button not clicking").
   async function send() {
+    if (!progress.complete) {
+      setError(progress.withSheets === 0 && progress.missing.length === 0
+        ? 'Add at least one answer sheet.'
+        : `Add a sheet or tick absent for: ${progress.missing.join(', ')}.`)
+      return
+    }
     setSending(true)
     setError('')
     const r = await sendWrittenTest(testId, roster)
@@ -220,10 +230,11 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
   }
 
   const footer = (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {error && <p role="alert" className="basis-full text-right text-[13px] text-red-800">{error}</p>}
       <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={working}>Finish later</button>
       <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={send}
-              disabled={working || saved === null || !progress.complete}>
+              disabled={working || saved === null}>
         {sending ? <><Spinner size="sm" /> Sending…</> : 'Send to PYQ Vault'}
       </button>
     </div>
@@ -288,7 +299,6 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
             )}
           </div>
         )}
-        {error && <Alert type="error">{error}</Alert>}
       </div>
     </ModalShell>
   )

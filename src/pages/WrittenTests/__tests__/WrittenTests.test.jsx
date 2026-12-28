@@ -118,6 +118,17 @@ describe('UploadWrittenTestModal', () => {
     expect(screen.getByText('0 of 2 done')).toBeTruthy()
   })
 
+  it('keeps Save clickable and says what is missing, such as the question paper', async () => {
+    mockStore.startWrittenTest = vi.fn(async () => ({ ok: false, error: 'Add at least one file for the question paper.' }))
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unit test 3' } })
+    const save = screen.getByRole('button', { name: 'Save and add sheets' })
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    expect(await screen.findByText('Add at least one file for the question paper.')).toBeTruthy()
+    expect(mockStore.startWrittenTest.mock.calls[0][0].paperFiles).toEqual([])
+  })
+
   it('saves each sheet and absence as it is picked, and sends once every student is done', async () => {
     const onSent = vi.fn()
     render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={onSent} />)
@@ -126,7 +137,11 @@ describe('UploadWrittenTestModal', () => {
     await screen.findByText('Uploaded · 1 file')
     expect(mockStore.saveWrittenTestSheet).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' }), [expect.any(File)], null)
     const send = screen.getByRole('button', { name: 'Send to PYQ Vault' })
-    expect(send.disabled).toBe(true)
+    // Clickable while a student is still to do: it says who, instead of doing nothing.
+    expect(send.disabled).toBe(false)
+    fireEvent.click(send)
+    expect(await screen.findByText('Add a sheet or tick absent for: Ravi.')).toBeTruthy()
+    expect(mockStore.sendWrittenTest).not.toHaveBeenCalled()
     fireEvent.click(screen.getByLabelText('Ravi was absent'))
     await screen.findByText('2 of 2 done')
     expect(mockStore.setWrittenTestAbsent).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L2' }), true, null)
