@@ -289,7 +289,9 @@ admin writes only while `uploading`/`waiting`; review goes through `written_test
 `written_test_set_total`, `written_test_send_back`, `written_test_approve`, and the vault's report
 through `written_test_save_report` (service role only). Contract:
 [`CROSS_APP_SYNC.md`](./CROSS_APP_SYNC.md) section 4. Migration `20261227120000_written_tests.sql`,
-behaviour check `supabase/tests/written_tests.sql`.
+behaviour check `supabase/tests/written_tests.sql`. Its storage policies were fixed by `20261228120000_written_tests_storage_fix.sql`
+(a bare `name` inside the `written_tests t` subquery bound to the test's name, so every staff
+upload was refused until 2026-12-28; behaviour check `supabase/tests/written_tests_storage.sql`).
 
 ### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
 

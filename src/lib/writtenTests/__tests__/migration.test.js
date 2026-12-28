@@ -43,3 +43,26 @@ describe('written tests migration', () => {
     expect(flat).not.toMatch(/ON public\.written_test_grades FOR (INSERT|UPDATE|DELETE|ALL)/)
   })
 })
+
+// 2026-12-28: inside `EXISTS (SELECT 1 FROM public.written_tests t ...)` a bare
+// `name` binds to the test's name, not the file path, so every staff upload was
+// refused. The storage policies must name `objects.name`.
+describe('written tests storage fix', () => {
+  const fix = readdirSync(dir).find(f => f.endsWith('_written_tests_storage_fix.sql'))
+  const sql = (fix ? readFileSync(join(dir, fix), 'utf8') : '').replace(/\s+/g, ' ')
+
+  it('exists, with its behaviour check', () => {
+    expect(fix).toBeTruthy()
+    expect(readdirSync(join(process.cwd(), 'supabase', 'tests'))).toContain('written_tests_storage.sql')
+  })
+
+  it('recreates insert, update and delete reading the file path as objects.name only', () => {
+    for (const p of ['insert', 'update', 'delete']) {
+      expect(sql).toContain(`DROP POLICY IF EXISTS written_tests_files_${p} ON storage.objects`)
+      expect(sql).toContain(`CREATE POLICY written_tests_files_${p} ON storage.objects`)
+    }
+    const policies = sql.slice(sql.indexOf('CREATE POLICY'))
+    expect(policies.match(/storage\.foldername\(objects\.name\)/g)).toHaveLength(6)
+    expect(policies).not.toMatch(/storage\.foldername\(name\)/)
+  })
+})
