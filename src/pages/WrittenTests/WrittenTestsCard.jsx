@@ -16,7 +16,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
   const loadWrittenTests = useStore(s => s.loadWrittenTests)
   const deleteWrittenTest = useStore(s => s.deleteWrittenTest)
   const approve = useStore(s => s.approveWrittenTest)
-  const [uploading, setUploading] = useState(false)
+  const [uploadFor, setUploadFor] = useState(null)   // 'new' | the draft being continued
   const [reviewing, setReviewing] = useState(null)
   const [error, setError] = useState('')
 
@@ -39,7 +39,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
     <div className={`card px-4 py-3 ${className}`} data-testid="written-tests">
       <div className="flex items-center gap-2">
         <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-ink">Written tests graded by PYQ Vault</h2>
-        <button type="button" className="btn btn-primary ml-auto min-h-[44px] px-3 text-[12.5px]" onClick={() => setUploading(true)} disabled={targets.length === 0}>
+        <button type="button" className="btn btn-primary ml-auto min-h-[44px] px-3 text-[12.5px]" onClick={() => setUploadFor('new')} disabled={targets.length === 0}>
           Grade a written test
         </button>
       </div>
@@ -59,6 +59,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
                 <div className="ml-auto flex gap-2">
                   {t.status === 'graded' && <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setReviewing(t)}>Review marks</button>}
                   {t.status === 'approved' && !examIds.has(`exam_${t.id}`) && <button type="button" className="btn min-h-[40px] px-3" onClick={() => rerecord(t)}>Record results</button>}
+                  {t.status === 'uploading' && <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setUploadFor(t)} aria-label={`Continue uploading ${t.name}`}>Continue upload</button>}
                   {['uploading', 'waiting'].includes(t.status) && <button type="button" className="btn min-h-[40px] px-3" onClick={() => remove(t)} aria-label={`Delete ${t.name}`}>Delete</button>}
                 </div>
               </li>
@@ -67,7 +68,10 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
         </ul>
       )}
       {error && <p role="alert" className="mt-2 text-[12.5px] text-red-800">{error}</p>}
-      {uploading && <UploadWrittenTestModal targets={targets} mode={mode} email={email} onClose={() => setUploading(false)} onSaved={() => setUploading(false)} />}
+      {uploadFor && (
+        <UploadWrittenTestModal targets={targets} mode={mode} email={email} test={uploadFor === 'new' ? null : uploadFor}
+                                onClose={() => { setUploadFor(null); loadWrittenTests?.() }} onSent={() => setUploadFor(null)} />
+      )}
       {reviewing && <ReviewWrittenTestModal test={reviewing} mode={mode} email={email} onClose={() => setReviewing(null)} />}
     </div>
   )

@@ -71,14 +71,24 @@ export function validateTestForm({ name, date, subject, batch, maxMarks }) {
   return { ok: true, test: { name: t(name), date: t(date), subject: t(subject), batch: t(batch), maxMarks: max } }
 }
 
-// Every student has a sheet or is ticked absent, and at least one has a sheet.
-export function uploadCompletion({ roster, sheets, absentIds }) {
+// Where a draft stands (2026-12-28: sheets are saved one by one, so a teacher
+// can upload over several sittings). saved: the test's sheet rows
+// [{ lwsId, name, absent, files }]. Complete = every student on the roster has
+// a saved sheet or is saved absent, and at least one sheet is in. A saved sheet
+// for a student who has since left the batch stays (`extra`) and counts.
+export function draftProgress({ roster, saved }) {
+  const byId = new Map((saved ?? []).map(s => [s.lwsId, s]))
+  const hasSheet = s => !!s && !s.absent && (s.files ?? []).length > 0
+  const states = {}
   const missing = []
-  let withSheets = 0
-  for (const s of roster ?? []) {
-    if (absentIds?.has(s.lwsId)) continue
-    if ((sheets?.[s.lwsId] ?? []).length > 0) withSheets++
-    else missing.push(s.name)
+  for (const st of roster ?? []) {
+    const s = byId.get(st.lwsId)
+    states[st.lwsId] = s?.absent ? 'absent' : hasSheet(s) ? 'uploaded' : 'todo'
+    if (states[st.lwsId] === 'todo') missing.push(st.name)
   }
-  return { complete: missing.length === 0 && withSheets > 0, missing, withSheets }
+  const onRoster = new Set((roster ?? []).map(st => st.lwsId))
+  const extra = (saved ?? []).filter(s => !onRoster.has(s.lwsId) && hasSheet(s))
+  const withSheets = (saved ?? []).filter(hasSheet).length
+  const total = (roster ?? []).length
+  return { states, extra, missing, withSheets, done: total - missing.length, total, complete: missing.length === 0 && withSheets > 0 }
 }

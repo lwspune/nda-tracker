@@ -17,7 +17,10 @@ beforeEach(() => {
   mockStore = {
     writtenTests: [], exams: [], studentProfiles: {}, writtenTestDetail: {},
     loadWrittenTests: vi.fn(), deleteWrittenTest: vi.fn(async () => ({ ok: true })),
-    approveWrittenTest: vi.fn(async () => ({ ok: true })), createWrittenTest: vi.fn(async () => ({ ok: true, id: 'wt_9' })),
+    approveWrittenTest: vi.fn(async () => ({ ok: true })), startWrittenTest: vi.fn(async () => ({ ok: true, id: 'wt_9' })),
+    saveWrittenTestSheet: vi.fn(async (testId, s, files) => ({ ok: true, sheet: { lwsId: s.lwsId, name: s.name, absent: false, files: files.map((f, i) => ({ path: `${testId}/sheets/${s.lwsId}/0${i + 1}.pdf`, name: f.name })) } })),
+    setWrittenTestAbsent: vi.fn(async (testId, s, absent) => ({ ok: true, sheet: absent ? { lwsId: s.lwsId, name: s.name, absent: true, files: [] } : null })),
+    removeWrittenTestSheet: vi.fn(async () => ({ ok: true })), sendWrittenTest: vi.fn(async () => ({ ok: true })),
     loadWrittenTestDetail: vi.fn(), decideQuestion: vi.fn(async () => ({ ok: true })),
     setSheetTotal: vi.fn(async () => ({ ok: true })), sendBackWrittenTest: vi.fn(async () => ({ ok: true })),
   }
@@ -38,6 +41,15 @@ describe('WrittenTestsCard', () => {
     expect(screen.getByText('Approved: results not recorded yet')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Record results' }))
     expect(mockStore.approveWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_3' }), { mode: 'teacher', email: 't@x.in', rerecord: true })
+  })
+
+  it('offers to continue an unfinished upload', async () => {
+    mockStore.writtenTests = [test({ status: 'uploading', name: 'Half done' })]
+    mockStore.loadWrittenTestDetail = vi.fn(async () => ({ sheets: [], grades: {}, scores: {}, pageUrls: {} }))
+    render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[]} />)
+    expect(screen.getByText('Upload not finished')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue uploading Half done' }))
+    await waitFor(() => expect(mockStore.loadWrittenTestDetail).toHaveBeenCalledWith('wt_1'))
   })
 
   it('shows an admin every test', () => {
@@ -64,7 +76,7 @@ describe('UploadWrittenTestModal', () => {
       { key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' },
       { key: 'Maths|NDA B', subject: 'Maths', batchName: 'NDA B' },
     ]
-    render(<UploadWrittenTestModal targets={many} mode="admin" email="a@x.in" onClose={() => {}} onSaved={() => {}} />)
+    render(<UploadWrittenTestModal targets={many} mode="admin" email="a@x.in" onClose={() => {}} onSent={() => {}} />)
     expect(screen.queryByLabelText('Class')).toBeNull()
     const subject = screen.getByLabelText('Subject')
     expect(subject.disabled).toBe(true)
@@ -77,34 +89,80 @@ describe('UploadWrittenTestModal', () => {
     expect(subject.value).toBe('')
     expect([...subject.querySelectorAll('option')].map(o => o.value).filter(Boolean)).toEqual(['Maths', 'Physics'])
     fireEvent.change(subject, { target: { value: 'Physics' } })
-    expect(screen.getByLabelText('Answer sheet for Asha')).toBeTruthy()
+    expect(subject.value).toBe('Physics')
   })
 
   it('fills in the batch and subject when there is only one class', () => {
-    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSaved={() => {}} />)
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
     expect(screen.getByRole('button', { name: 'NDA A' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByLabelText('Subject').value).toBe('Physics')
   })
 
-  it('sends only once every student has a sheet or is absent, and leaves out a student with no LWS ID', async () => {
-    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSaved={() => {}} />)
-    expect(screen.getByText(/Neel/).textContent).toMatch(/no LWS ID/i)
-    expect(screen.queryByLabelText('Answer sheet for Neel')).toBeNull()
+  async function saveDetails() {
     fireEvent.change(screen.getByLabelText('Test name'), { target: { value: 'Unit test 3' } })
     fireEvent.change(screen.getByLabelText('Max marks'), { target: { value: '20' } })
     fireEvent.change(screen.getByLabelText(/Question paper/), { target: { files: [pdf('qp.pdf')] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and add sheets' }))
+    await screen.findByLabelText('Answer sheet for Asha')
+  }
+
+  it('saves the details and paper as a draft first, then lists the students', async () => {
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    expect(screen.queryByLabelText('Answer sheet for Asha')).toBeNull()
+    await saveDetails()
+    const arg = mockStore.startWrittenTest.mock.calls[0][0]
+    expect(arg.form).toMatchObject({ name: 'Unit test 3', subject: 'Physics', batch: 'NDA A', maxMarks: '20' })
+    expect(arg.paperFiles).toHaveLength(1)
+    expect(screen.getByText(/Neel/).textContent).toMatch(/no LWS ID/i)
+    expect(screen.queryByLabelText('Answer sheet for Neel')).toBeNull()
+    expect(screen.getByText('0 of 2 done')).toBeTruthy()
+  })
+
+  it('saves each sheet and absence as it is picked, and sends once every student is done', async () => {
+    const onSent = vi.fn()
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={onSent} />)
+    await saveDetails()
     fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
+    await screen.findByText('Uploaded · 1 file')
+    expect(mockStore.saveWrittenTestSheet).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L1' }), [expect.any(File)], null)
     const send = screen.getByRole('button', { name: 'Send to PYQ Vault' })
     expect(send.disabled).toBe(true)
     fireEvent.click(screen.getByLabelText('Ravi was absent'))
+    await screen.findByText('2 of 2 done')
+    expect(mockStore.setWrittenTestAbsent).toHaveBeenCalledWith('wt_9', expect.objectContaining({ lwsId: 'L2' }), true, null)
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
-    await waitFor(() => expect(mockStore.createWrittenTest).toHaveBeenCalled())
-    const arg = mockStore.createWrittenTest.mock.calls[0][0]
-    expect(arg.form).toMatchObject({ name: 'Unit test 3', subject: 'Physics', batch: 'NDA A', maxMarks: '20' })
-    expect(arg.roster.map(s => s.lwsId)).toEqual(['L1', 'L2'])
-    expect([...arg.absentIds]).toEqual(['L2'])
-    expect(arg.sheets.L1).toHaveLength(1)
+    await waitFor(() => expect(onSent).toHaveBeenCalled())
+    expect(mockStore.sendWrittenTest.mock.calls[0][0]).toBe('wt_9')
+    expect(mockStore.sendWrittenTest.mock.calls[0][1].map(s => s.lwsId)).toEqual(['L1', 'L2'])
+  })
+
+  it('shows a failed upload on that student only', async () => {
+    mockStore.saveWrittenTestSheet = vi.fn(async () => ({ ok: false, cleared: true, error: 'Could not upload a.pdf: timeout' }))
+    render(<UploadWrittenTestModal targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    await saveDetails()
+    fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
+    expect((await screen.findByText(/timeout/)).textContent).toMatch(/a\.pdf/)
+    expect(screen.getByText('0 of 2 done')).toBeTruthy()
+  })
+
+  it('continues a draft with what was saved, including a student who has left the batch', async () => {
+    mockStore.loadWrittenTestDetail = vi.fn(async () => ({
+      sheets: [
+        { lwsId: 'L1', name: 'Asha', absent: false, files: [{ path: 'wt_1/sheets/L1/01.jpg' }, { path: 'wt_1/sheets/L1/02.jpg' }] },
+        { lwsId: 'L7', name: 'Zara', absent: false, files: [{ path: 'wt_1/sheets/L7/01.jpg' }] },
+      ],
+      grades: {}, scores: {}, pageUrls: {},
+    }))
+    const draft = test({ status: 'uploading', batch: 'NDA A', paperFiles: [{ path: 'wt_1/paper/01.pdf' }] })
+    render(<UploadWrittenTestModal test={draft} targets={targets} mode="teacher" email="t@x.in" onClose={() => {}} onSent={() => {}} />)
+    await screen.findByText('Uploaded · 2 files')
+    expect(screen.queryByLabelText('Test name')).toBeNull()
+    expect(screen.getByText('1 of 2 done')).toBeTruthy()
+    expect(screen.getByText(/Zara/).textContent).toMatch(/no longer in NDA A/)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the sheet for Zara' }))
+    await waitFor(() => expect(mockStore.removeWrittenTestSheet).toHaveBeenCalledWith('wt_1', expect.objectContaining({ lwsId: 'L7' })))
+    await waitFor(() => expect(screen.queryByText(/Zara/)).toBeNull())
   })
 })
 
