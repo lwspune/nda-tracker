@@ -5,6 +5,8 @@ import { sheetReview, planPublish, countedGrades } from '../../lib/writtenTests/
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { markedPageOverlays } from '../../lib/writtenTests/pages'
 import { MarkedPages } from '../Homework/MarkedPaperReport'
+import { chapterStrength, classChapterStrength } from '../../lib/writtenTests/chapters'
+import ChapterStrength from './ChapterStrength'
 
 // The teacher's review of a written test PYQ Vault graded (2026-12-27): for
 // each student, each question with PYQ Vault's marks and reasons. Accept them,
@@ -16,6 +18,10 @@ import { MarkedPages } from '../Homework/MarkedPaperReport'
 // records the results and opens the students' reports, after a confirm that
 // names the students with no sheet (recorded absent). Late sheets can be
 // reviewed and published again; a published sheet is read-only.
+//
+// Chapter bars (2026-12-28), when PYQ Vault matched the questions to bank
+// chapters: the picked student's, from the marks as they stand, and the
+// class's, pooled over every graded sheet, behind a toggle.
 
 const STATE_TEXT = {
   absent: 'Absent', no_sheet: 'No sheet', not_sent: 'Not sent yet', with_vault: 'With PYQ Vault', needs_total: 'Needs a total',
@@ -127,6 +133,7 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [classOpen, setClassOpen] = useState(false)
 
   useEffect(() => { if (!detail) load(test.id) }, [detail, load, test.id])
 
@@ -146,6 +153,9 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const again = test.status === 'approved'
   const canSendBack = test.status === 'open' && Object.values(rounds).every(st => st === 'graded')
   const currentPublished = current ? stateOf(current) === 'published' : false
+  const classChapters = useMemo(() => classChapterStrength(
+    sheets.filter(s => s.graded && !s.absent).map(s => detail?.grades?.[s.lwsId] ?? []), test.scheme,
+  ), [sheets, detail, test.scheme])
 
   // Publish stays clickable and says what is left (the tracker draws no
   // disabled style, 2026-12-28).
@@ -205,6 +215,15 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
         <div className="flex items-center gap-2 text-ink-3"><Spinner size="sm" /> Loading the grades…</div>
       ) : (
         <div className="flex flex-col gap-3 text-[12.5px]">
+          {classChapters.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2">
+              <button type="button" onClick={() => setClassOpen(o => !o)} aria-expanded={classOpen}
+                      className="self-start min-h-[40px] font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+                The class, chapter by chapter <span aria-hidden="true">{classOpen ? '▴' : '▾'}</span>
+              </button>
+              {classOpen && <ChapterStrength chapters={classChapters} title="The class, chapter by chapter" students />}
+            </div>
+          )}
           <label className="flex flex-col gap-1">
             <span className="font-semibold">Student</span>
             <select className="form-input min-h-[44px]" value={current?.lwsId ?? ''} onChange={e => setPicked(e.target.value)}>
@@ -224,6 +243,7 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
           )}
           {current?.graded && (
             <>
+              <ChapterStrength chapters={chapterStrength(detail.grades[current.lwsId] ?? [], test.scheme)} />
               <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
                 {countedGrades(detail.grades[current.lwsId] ?? [], test.scheme?.choices ?? []).map(row => (currentPublished
                   ? <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} />

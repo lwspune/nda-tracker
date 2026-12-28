@@ -23,6 +23,16 @@ describe('validateWrittenReport', () => {
     expect(r.sheets[1]).toEqual({ lwsId: 'B', status: 'unreadable', reason: 'Pages too dark to read.' })
   })
 
+  it("keeps each question's chapter (2026-12-28), and refuses one too long", () => {
+    const tagged = { ...scheme, questions: scheme.questions.map((q, i) => (i < 2 ? { ...q, chapter: `  Chapter ${q.label} ` } : q)) }
+    const r = validateWrittenReport({ test, expected: ['A', 'B'], payload: payload({ scheme: tagged }) })
+    expect(r.ok).toBe(true)
+    expect(r.scheme.questions.map(q => q.chapter)).toEqual(['Chapter 1', 'Chapter 2', undefined])
+    expect('chapter' in r.scheme.questions[2]).toBe(false)
+    const long = { ...scheme, questions: scheme.questions.map((q, i) => (i === 0 ? { ...q, chapter: 'x'.repeat(81) } : q)) }
+    expect(validateWrittenReport({ test, expected: ['A', 'B'], payload: payload({ scheme: long }) }).errors.join(' ')).toMatch(/chapter/)
+  })
+
   it("refuses a scheme whose counted total is not the test's max marks", () => {
     const r = validateWrittenReport({ test: { maxMarks: 8 }, expected: ['A', 'B'], payload: payload() })
     expect(r.ok).toBe(false)

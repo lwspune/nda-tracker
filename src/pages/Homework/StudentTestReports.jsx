@@ -91,7 +91,7 @@ export default function StudentTestReports({ mobile, lwsId }) {
                 <div className="mt-2">
                   {r.grades.length === 0
                     ? <p className="text-[12.5px] text-ink-2">Marked by your teacher: {r.total} out of {r.maxMarks}.</p>
-                    : <MarkedPaperReport sub={{ grades: r.grades, wentWell: r.wentWell, nextSteps: r.nextSteps, markedPages: r.pages, pagesRemoved: r.pagesRemoved }} />}
+                    : <MarkedPaperReport sub={{ grades: r.grades, wentWell: r.wentWell, nextSteps: r.nextSteps, markedPages: r.pages, pagesRemoved: r.pagesRemoved, chapters: r.chapters }} />}
                 </div>
               )}
             </Card>

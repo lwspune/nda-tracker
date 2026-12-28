@@ -36,6 +36,18 @@ describe('studentTestReport', () => {
 
   it('shows a typed total alone when PYQ Vault could not read the sheet', () => {
     const r = studentTestReport({ test, sheet: { ...sheet, manual_total: 3, marked_pages: 0 }, grades: [], marks: [], urls: {} })
-    expect(r).toMatchObject({ total: 3, grades: [], pages: [] })
+    expect(r).toMatchObject({ total: 3, grades: [], pages: [], chapters: [] })
+  })
+
+  it('carries chapter-wise strength from the final marks when the scheme has chapters, none when it has not', () => {
+    expect(studentTestReport({ test, sheet, grades, marks, urls }).chapters).toEqual([])
+    const tagged = { ...test, scheme: { ...test.scheme, questions: [
+      { label: '1', maxMarks: 2, chapter: 'Algebra' }, { label: '2', maxMarks: 3, chapter: 'Calculus' }, { label: '3', maxMarks: 3, chapter: 'Calculus' },
+    ] } }
+    // Q.2 counts at the teacher's 2.5, not PYQ Vault's 1.5; Q.3 is not counted.
+    expect(studentTestReport({ test: tagged, sheet, grades, marks, urls }).chapters).toEqual([
+      { chapter: 'Calculus', awarded: 2.5, max: 3, pct: 83 },
+      { chapter: 'Algebra', awarded: 2, max: 2, pct: 100 },
+    ])
   })
 })

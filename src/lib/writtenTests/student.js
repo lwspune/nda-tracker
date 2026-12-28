@@ -4,6 +4,7 @@
 // marks never leave this function.
 import { countedGrades, sheetTotal } from './review.js'
 import { markedPageOverlays } from './pages.js'
+import { chapterStrength } from './chapters.js'
 
 const n = v => (v === null || v === undefined ? null : Number(v))
 
@@ -35,5 +36,6 @@ export function studentTestReport({ test, sheet, grades, marks, urls }) {
       ({ position, label, maxMarks, outcome, awarded, earned, missing, cause, topic, changedByTeacher, studentNote })),
     pages,
     pagesRemoved,
+    chapters: manual ? [] : chapterStrength(rows, test.scheme),
   }
 }

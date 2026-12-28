@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { buildPaperReport } from '../../lib/assignments/paperReport'
 import { pagesRemovedNote } from '../../lib/assignments/retention'
+import ChapterStrength from '../WrittenTests/ChapterStrength'
 
 // A graded homework, as the student reads it (2026-10-16): the score, where
 // the marks went, what to work on first, every question's comment, and their
@@ -212,6 +213,7 @@ export default function MarkedPaperReport({ sub }) {
     <div className="flex flex-col gap-4 text-[12.5px]">
       {sub.reportUrl && <DownloadReport url={sub.reportUrl} />}
       <Summary r={r} />
+      <ChapterStrength chapters={sub.chapters} />
       {r.lost.length > 0 && <WhereMarksWent lost={r.lost} />}
       {r.focus.length > 0 && <Focus focus={r.focus} />}
       <Comments smallerFixes={r.smallerFixes} wentWell={sub.wentWell} nextSteps={sub.nextSteps} grades={sub.grades} />
