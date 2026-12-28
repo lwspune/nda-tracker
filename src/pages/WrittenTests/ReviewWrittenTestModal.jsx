@@ -7,6 +7,8 @@ import { markedPageOverlays } from '../../lib/writtenTests/pages'
 import { MarkedPages } from '../Homework/MarkedPaperReport'
 import { chapterStrength, classChapterStrength } from '../../lib/writtenTests/chapters'
 import ChapterStrength from './ChapterStrength'
+import AnswerStrip from './AnswerStrip'
+import { answerStrips, stripImages } from '../../lib/writtenTests/answerStrips'
 
 // The teacher's review of a written test PYQ Vault graded (2026-12-27): for
 // each student, each question with PYQ Vault's marks and reasons. Accept them,
@@ -22,6 +24,9 @@ import ChapterStrength from './ChapterStrength'
 // Chapter bars (2026-12-28), when PYQ Vault matched the questions to bank
 // chapters: the picked student's, from the marks as they stand, and the
 // class's, pooled over every graded sheet, behind a toggle.
+//
+// Each question shows the student's answer cut from the marked page, found by
+// where PYQ Vault put that question's marks (answerStrips.js, 2026-12-28).
 
 const STATE_TEXT = {
   absent: 'Absent', no_sheet: 'No sheet', not_sent: 'Not sent yet', with_vault: 'With PYQ Vault', needs_total: 'Needs a total',
@@ -29,7 +34,7 @@ const STATE_TEXT = {
 }
 const OPENABLE = new Set(['needs_total', 'pending', 'done', 'published'])
 
-function PublishedQuestion({ row }) {
+function PublishedQuestion({ row, strips }) {
   return (
     <li className="px-3 py-2 flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -37,12 +42,13 @@ function PublishedQuestion({ row }) {
         <span className="text-ink-2">{row.outcome === 'scored' ? `${row.awarded} / ${row.maxMarks}` : `not attempted / ${row.maxMarks}`}</span>
         {row.decision === 'edited' && <span className="ml-auto text-[11.5px] font-semibold text-ink-3">Changed by you</span>}
       </div>
+      <AnswerStrip strips={strips} label={row.label} />
       {row.studentNote && <div className="text-ink-3">Note for the student: {row.studentNote}</div>}
     </li>
   )
 }
 
-function Question({ row, onDecide }) {
+function Question({ row, strips, onDecide }) {
   const [value, setValue] = useState(row.awarded === null ? '' : String(row.awarded))
   const [comment, setComment] = useState(row.teacherComment ?? '')
   const [note, setNote] = useState(row.studentNote ?? '')
@@ -67,6 +73,7 @@ function Question({ row, onDecide }) {
         <span className="text-ink-3">PYQ Vault: {row.aiOutcome === 'scored' ? `${ai} / ${row.maxMarks}` : `not attempted / ${row.maxMarks}`}</span>
         {row.decision && <span className="ml-auto text-[11.5px] font-semibold text-green-800">{row.decision === 'edited' ? 'Changed' : 'Accepted'}</span>}
       </div>
+      <AnswerStrip strips={strips} label={row.label} />
       {row.earned && <div className="text-green-800"><span aria-hidden="true">✓ </span><span className="sr-only">Earned: </span>{row.earned}</div>}
       {row.missing && <div className="text-red-800"><span aria-hidden="true">✗ </span><span className="sr-only">Missing: </span>{row.missing}</div>}
       {row.checkThis && <div className="text-amber-800"><span className="font-semibold">PYQ Vault was unsure: </span>{row.checkThis}</div>}
@@ -153,6 +160,8 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const again = test.status === 'approved'
   const canSendBack = test.status === 'open' && Object.values(rounds).every(st => st === 'graded')
   const currentPublished = current ? stateOf(current) === 'published' : false
+  const counted = current ? countedGrades(detail?.grades?.[current.lwsId] ?? [], test.scheme?.choices ?? []) : []
+  const sheetMarks = current ? detail?.marks?.[current.lwsId] ?? [] : []
   const classChapters = useMemo(() => classChapterStrength(
     sheets.filter(s => s.graded && !s.absent).map(s => detail?.grades?.[s.lwsId] ?? []), test.scheme,
   ), [sheets, detail, test.scheme])
@@ -245,9 +254,15 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
             <>
               <ChapterStrength chapters={chapterStrength(detail.grades[current.lwsId] ?? [], test.scheme)} />
               <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-                {countedGrades(detail.grades[current.lwsId] ?? [], test.scheme?.choices ?? []).map(row => (currentPublished
-                  ? <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} />
-                  : <Question key={`${current.lwsId}-${row.label}`} row={row} onDecide={(r, d) => decideQuestion(test.id, r, d)} />))}
+                {counted.map(row => {
+                  const strips = current.pagesDeletedAt ? null : stripImages({
+                    testId: test.id, lwsId: current.lwsId, urls: detail.pageUrls, counted, marks: sheetMarks,
+                    strips: answerStrips(sheetMarks, row.label),
+                  })
+                  return currentPublished
+                    ? <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} strips={strips} />
+                    : <Question key={`${current.lwsId}-${row.label}`} row={row} strips={strips} onDecide={(r, d) => decideQuestion(test.id, r, d)} />
+                })}
               </ul>
               {(detail.grades[current.lwsId] ?? []).filter(r => r.outcome === 'not_counted').map(r => (
                 <p key={r.label} className="text-ink-3">Q.{r.label} not counted: {r.missing}</p>

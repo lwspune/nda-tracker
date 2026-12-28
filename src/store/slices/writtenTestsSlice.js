@@ -216,7 +216,8 @@ export const createWrittenTestsSlice = (set, get) => ({
     const [sh, gr, mk, rd] = await Promise.all([
       supabase.from('written_test_sheets').select('*').eq('test_id', testId),
       supabase.from('written_test_grades').select('*').eq('test_id', testId),
-      supabase.from('written_test_page_marks').select('lws_id, page, label, kind, x, y').eq('test_id', testId).eq('kind', 'score'),
+      // Every mark, not just scores: the review cuts each answer from the page by its marks.
+      supabase.from('written_test_page_marks').select('lws_id, page, label, kind, x, y, w, h, to_x, to_y').eq('test_id', testId),
       supabase.from('written_test_rounds').select('*').eq('test_id', testId),
     ])
     const err = sh.error ?? gr.error ?? mk.error ?? rd.error
@@ -230,9 +231,15 @@ export const createWrittenTestsSlice = (set, get) => ({
       for (const d of data ?? []) if (d?.signedUrl) pageUrls[d.path] = d.signedUrl
     }
     const scores = {}
-    for (const m of mk.data ?? []) (scores[m.lws_id] = scores[m.lws_id] || []).push({ kind: m.kind, page: m.page, label: m.label, x: Number(m.x), y: Number(m.y) })
+    const marks = {}
+    const num = v => (v === null || v === undefined ? null : Number(v))
+    for (const m of mk.data ?? []) {
+      const mark = { kind: m.kind, page: m.page, label: m.label, x: Number(m.x), y: Number(m.y), w: num(m.w), h: num(m.h), toX: num(m.to_x), toY: num(m.to_y) }
+      ;(marks[m.lws_id] = marks[m.lws_id] || []).push(mark)
+      if (m.kind === 'score') (scores[m.lws_id] = scores[m.lws_id] || []).push(mark)
+    }
     const rounds = Object.fromEntries((rd.data ?? []).map(r => [r.round, r.status]))
-    const detail = { sheets, grades: byLws((gr.data ?? []).map(mapGrade)), rounds, scores, pageUrls }
+    const detail = { sheets, grades: byLws((gr.data ?? []).map(mapGrade)), rounds, scores, marks, pageUrls }
     set(s => ({ writtenTestDetail: { ...s.writtenTestDetail, [testId]: detail } }))
     return detail
   },
