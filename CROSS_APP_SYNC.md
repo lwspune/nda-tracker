@@ -238,7 +238,11 @@ All three kinds sit on `POST /api/quiz-import` (12/12 Hobby functions) and authe
 
 A teacher (for their own subject and batch, on their day page) or an admin (on the Exams page)
 uploads a written test: the question paper (PDF, Word `.docx` or photos) and each student's answer
-sheet (PDF or photos, in page order), or a tick for absent. The vault grades every sheet with its
+sheet (PDF or photos, in page order), or a tick for absent. **The upload is saved as it goes
+(2026-12-28):** the details and paper make an `uploading` draft, each sheet and each absence is
+saved the moment it is picked, and the card's *Continue upload* reopens the draft another day;
+*Send to PYQ Vault* re-reads the saved rows and moves the test to `waiting` only when every
+student has a sheet or is absent, so the vault never sees a draft. The vault grades every sheet with its
 grading lane (`scripts/grading/` there), reading the marking scheme off the paper itself, and sends
 a report. The teacher checks every question: **accept**, or **change** the marks with a comment
 that goes to PYQ Vault only (`teacher_comment`, never shown to a student) and an optional note the
