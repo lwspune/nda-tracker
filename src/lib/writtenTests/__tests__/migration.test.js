@@ -92,3 +92,26 @@ describe('written test rounds migration', () => {
     expect(sql).not.toMatch(/foldername\(name\)/)
   })
 })
+
+// 2026-12-29: an admin moves a written test to another teacher.
+describe('written test assign migration', () => {
+  const f = readdirSync(dir).find(x => x.endsWith('_written_test_assign.sql'))
+  const sql = (f ? readFileSync(join(dir, f), 'utf8') : '').replace(/\s+/g, ' ')
+
+  it('exists, with its behaviour check', () => {
+    expect(f).toBeTruthy()
+    expect(readdirSync(join(process.cwd(), 'supabase', 'tests'))).toContain('written_test_assign.sql')
+  })
+
+  it('lets only a signed-in admin call it, never anon, and records who moved the test', () => {
+    expect(sql).toContain('SECURITY DEFINER SET search_path = public, pg_temp')
+    expect(sql).toContain("((auth.jwt() -> 'app_metadata') ->> 'role') IS NOT DISTINCT FROM 'teacher'")
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_assign(text, text) FROM public, anon')
+    expect(sql).toContain("assigned_by = auth.jwt() ->> 'email'")
+  })
+
+  it('refuses a published test and stores the email lowercased', () => {
+    expect(sql).toContain("t.status = 'approved'")
+    expect(sql).toContain("lower(btrim(coalesce(p_email, '')))")
+  })
+})

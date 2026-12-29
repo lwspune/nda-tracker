@@ -3,6 +3,8 @@ import useStore from '../../store/useStore'
 import { writtenTestStatus } from './statusLabel'
 import UploadWrittenTestModal from './UploadWrittenTestModal'
 import ReviewWrittenTestModal from './ReviewWrittenTestModal'
+import AssignTeacher from './AssignTeacher'
+import { sameEmail, teacherLabel } from '../../lib/writtenTests/assign'
 
 // Written tests graded by PYQ Vault (2026-12-27; CROSS_APP_SYNC.md section 4).
 // On the Exams page for admins (every test) and on the teacher's page (their
@@ -10,6 +12,7 @@ import ReviewWrittenTestModal from './ReviewWrittenTestModal'
 // Graded in parts (2026-12-28): sheets go to PYQ Vault in rounds ("Add
 // sheets"), the teacher reviews each round as it comes back, and publishing
 // records the results; late sheets can be added and published again.
+// An admin sees each test's teacher and can move it to another (2026-12-29).
 
 const TONE = { green: 'text-green-800', amber: 'text-amber-800', neutral: 'text-ink-3' }
 
@@ -19,13 +22,16 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
   const loadWrittenTests = useStore(s => s.loadWrittenTests)
   const deleteWrittenTest = useStore(s => s.deleteWrittenTest)
   const publish = useStore(s => s.publishWrittenTest)
+  const teachers = useStore(s => s.timetableTeachers)
   const [uploadFor, setUploadFor] = useState(null)   // 'new' | the draft being continued
   const [reviewing, setReviewing] = useState(null)
   const [error, setError] = useState('')
+  const [assigning, setAssigning] = useState(null)   // the test id whose teacher is being changed
+  const [notice, setNotice] = useState('')
 
   useEffect(() => { loadWrittenTests?.() }, [loadWrittenTests])
 
-  const mine = mode === 'teacher' ? tests.filter(t => t.createdBy === email) : tests
+  const mine = mode === 'teacher' ? tests.filter(t => sameEmail(t.createdBy, email)) : tests
   const examIds = new Set(exams.map(e => e.id))
 
   async function remove(t) {
@@ -58,6 +64,17 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
                   <div className="font-semibold text-ink">{t.name}</div>
                   <div className="text-ink-3">{t.subject} · {t.batch} · {t.date}</div>
                   <div className={TONE[st.tone]}>{st.label}</div>
+                  {mode !== 'teacher' && (
+                    <div className="flex flex-wrap items-center gap-x-2 text-ink-3">
+                      <span>Teacher: {teacherLabel(t.createdBy, teachers) || 'none'}</span>
+                      {t.status !== 'approved' && assigning !== t.id && (
+                        <button type="button" className="min-h-[32px] font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                                onClick={() => { setAssigning(t.id); setNotice('') }} aria-label={`Change the teacher for ${t.name}`}>
+                          Change
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="ml-auto flex gap-2">
                   {(t.rounds ?? []).some(r => r.status === 'graded') && (
@@ -68,12 +85,17 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
                   {t.status !== 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={() => setUploadFor(t)} aria-label={`Add sheets to ${t.name}`}>Add sheets</button>}
                   {t.status === 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={() => remove(t)} aria-label={`Delete ${t.name}`}>Delete</button>}
                 </div>
+                {assigning === t.id && (
+                  <AssignTeacher test={t} onCancel={() => setAssigning(null)}
+                                 onDone={msg => { setAssigning(null); setNotice(msg) }} />
+                )}
               </li>
             )
           })}
         </ul>
       )}
       {error && <p role="alert" className="mt-2 text-[12.5px] text-red-800">{error}</p>}
+      {notice && <p role="status" className="mt-2 text-[12.5px] text-green-800">{notice}</p>}
       {uploadFor && (
         <UploadWrittenTestModal targets={targets} mode={mode} email={email} test={uploadFor === 'new' ? null : uploadFor}
                                 onClose={() => { setUploadFor(null); loadWrittenTests?.() }} onSent={() => setUploadFor(null)} />

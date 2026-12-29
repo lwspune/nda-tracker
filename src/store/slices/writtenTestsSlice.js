@@ -4,6 +4,7 @@ import {
   WRITTEN_TESTS_BUCKET, MAX_FILES, checkFiles, validateTestForm, newTestId, paperPath, sheetPath, markedPath,
 } from '../../lib/writtenTests/upload'
 import { checkDecision, planPublish, buildWrittenTestExam } from '../../lib/writtenTests/review'
+import { checkAssign, normEmail } from '../../lib/writtenTests/assign'
 
 // Written tests graded by PYQ Vault (2026-12-27; CROSS_APP_SYNC.md section 4).
 // Supabase only: PYQ Vault reads the files from Storage. Sending, review,
@@ -271,6 +272,16 @@ export const createWrittenTestsSlice = (set, get) => ({
       const sheets = det.sheets.map(x => (x.lwsId === lwsId ? { ...x, manualTotal: Number(total), manualComment: comment || null } : x))
       return { writtenTestDetail: { ...s.writtenTestDetail, [testId]: { ...det, sheets } } }
     })
+    return { ok: true }
+  },
+
+  // An admin moves the test to another teacher (2026-12-29).
+  async assignWrittenTest(test, email) {
+    const why = checkAssign(test, email)
+    if (why) return { ok: false, error: why }
+    const { error } = await supabase.rpc('written_test_assign', { p_test: test.id, p_email: normEmail(email) })
+    if (error) return { ok: false, error: error.message }
+    await get().loadWrittenTests()
     return { ok: true }
   },
 
