@@ -1,8 +1,8 @@
 import { getExamBatches } from './analytics/filters'
 
 // A "Written Quiz" — a pen-and-paper class test a teacher conducts and marks
-// themselves, entered at /school-attendance instead of being read out to the
-// office. Stored as a normal OFFLINE exam (`questions: []` + explicit
+// themselves, typed into the shared marks form (OfflineExamModal, teacher
+// mode) instead of being read out to the office. Stored as a normal OFFLINE exam (`questions: []` + explicit
 // `maxMarks`), stamped `source:'teacher'` so parent-facing reports can label it
 // "Written Quiz" rather than let it read like a full mock.
 //
@@ -19,65 +19,21 @@ function hasMark(raw) {
 
 // Progress through the grid — and, crucially, what a BLANK means here.
 //
-// On the admin offline grid a blank mark means "did not appear" and feeds
-// absentee flagging. On the teacher grid it means "not entered yet": a teacher
-// marks papers in one sitting and a half-finished session must never save as a
-// room full of no-shows. So absence is an explicit tick, and `complete` gates
-// the Save button until every student is one or the other.
+// A blank mark means "not entered yet", never "absent": a half-finished
+// session must never save as a room full of no-shows. So absence is an
+// explicit tick, and `complete` gates the Save button until every student is
+// one or the other. Marks and ticks are keyed by student NAME, the key the
+// marks form already uses (a student without an lwsId still counts).
 export function writtenQuizCompletion({ roster, marks, absentIds }) {
   const absent = absentIds instanceof Set ? absentIds : new Set(absentIds ?? [])
   let entered = 0, absentCount = 0
   for (const s of roster ?? []) {
-    if (absent.has(s.lwsId)) { absentCount++; continue }  // the tick is the deliberate action
-    if (hasMark(marks?.[s.lwsId])) entered++
+    if (absent.has(s.name)) { absentCount++; continue }  // the tick is the deliberate action
+    if (hasMark(marks?.[s.name])) entered++
   }
   const total = (roster ?? []).length
   const pending = total - entered - absentCount
   return { entered, absent: absentCount, pending, complete: total > 0 && pending === 0 }
-}
-
-// Assembles the exam object in the store's camelCase shape. Student rows match
-// `buildOfflineStudentRows` (per-question fields intentionally empty — offline
-// exams carry no question data, so they never feed chapter stats or the
-// projected NDA score).
-//
-// Absent and not-entered students are simply omitted: a student with no result
-// has none. `exam_absences` is never written from this path — the teacher flow
-// hard-disables absence sync so nothing here can reach a parent — and admin can
-// still derive absentees from the batch roster via `getExamAbsentees`.
-export function buildWrittenQuizExam({
-  id, name, date, subject, batchName, maxMarks, roster, marks, absentIds, createdBy, branch = null,
-}) {
-  const absent = absentIds instanceof Set ? absentIds : new Set(absentIds ?? [])
-  const students = []
-  for (const s of roster ?? []) {
-    if (absent.has(s.lwsId)) continue
-    const raw = marks?.[s.lwsId]
-    if (!hasMark(raw)) continue
-    students.push({
-      name: s.name,
-      rollNo: '',
-      totalMarks: parseFloat(raw),
-      correct: 0,
-      incorrect: 0,
-      notAttempted: 0,
-      responses: {},
-    })
-  }
-  return {
-    id,
-    name,
-    date,
-    subject: subject || null,
-    batch: batchName || null,
-    branch,
-    marking: { correct: 1, wrong: 0 },   // inert for offline — maxMarks drives %-of-max
-    questions: [],
-    maxMarks,
-    source: 'teacher',
-    createdBy: createdBy ?? null,
-    students,
-  }
 }
 
 // An exam already on this (date, subject, batch)? Warned about before creating,
