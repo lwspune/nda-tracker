@@ -59,14 +59,22 @@ describe('detectSubjectFromName', () => {
 
   it('does not match "math" inside an unrelated word', () => {
     // Defensive: "format" contains "mat" but not "\bmath\b"
-    expect(detectSubjectFromName('Format Test 1')).toBe('Maths')  // falls through to default
+    expect(detectSubjectFromName('Format Test 1')).toBe('')
   })
 
-  it('defaults to Maths when no subject keyword is present', () => {
-    expect(detectSubjectFromName('Random Exam')).toBe('Maths')
-    expect(detectSubjectFromName('')).toBe('Maths')
-    expect(detectSubjectFromName(undefined)).toBe('Maths')
-    expect(detectSubjectFromName(null)).toBe('Maths')
+  // 2026-12-29: every other subject used to fall through to Maths, so five
+  // Chemistry mocks were saved as Maths. The name now decides, or nobody does.
+  it('reads every subject the name names', () => {
+    expect(detectSubjectFromName('Chem : Chemical Kinetics')).toBe('Chemistry')
+    expect(detectSubjectFromName('Physics - Motion')).toBe('Physics')
+    expect(detectSubjectFromName('Geography - Pressure Belt')).toBe('Geography')
+  })
+
+  it('leaves the subject empty when no subject keyword is present', () => {
+    expect(detectSubjectFromName('Random Exam')).toBe('')
+    expect(detectSubjectFromName('')).toBe('')
+    expect(detectSubjectFromName(undefined)).toBe('')
+    expect(detectSubjectFromName(null)).toBe('')
   })
 
   it('regression — "NDA Maths Mock 2" must never resolve to "2"', () => {

@@ -10,13 +10,13 @@ const mockStore = {
 }
 vi.mock('../../../store/useStore', () => ({ default: selector => selector(mockStore) }))
 
-vi.mock('../../SchoolAttendance/WrittenQuizModal', () => ({
-  default: ({ open, target, date, onSave, onClose }) => (open ? (
-    <div data-testid="quiz-modal" data-target={target?.key} data-date={date}>
-      <button onClick={() => onSave({ id: 'q-new', name: 'Trig', source: 'teacher' })}>save-quiz</button>
+// The one marks form (2026-12-29), opened for a teacher's class.
+vi.mock('../../../components/upload/OfflineExamModal', () => ({
+  default: ({ teacher, date, onClose }) => (
+    <div data-testid="quiz-modal" data-target={teacher?.target?.key} data-email={teacher?.email} data-date={date}>
       <button onClick={onClose}>close-quiz</button>
     </div>
-  ) : null),
+  ),
 }))
 
 vi.mock('../../WrittenTests/UploadWrittenTestModal', () => ({
@@ -114,16 +114,13 @@ describe('AddTest', () => {
     expect(screen.getByTestId('quiz-modal')).toHaveAttribute('data-target', 'Physics|12th_B')
   })
 
-  it('saves the quiz as the teacher, never messaging parents', async () => {
+  it('opens the marks form as the teacher and closes it', async () => {
     const user = userEvent.setup()
     renderAddTest({ choices: [{ id: 'typed', via: 'quiz' }], quizTargets: [MATHS] })
     await user.click(screen.getByRole('button', { name: '+ Add a test' }))
     await user.click(screen.getByRole('button', { name: /i marked it myself/i }))
-    await user.click(screen.getByText('save-quiz'))
-    expect(mockStore.addExam).toHaveBeenCalledWith(
-      { id: 'q-new', name: 'Trig', source: 'teacher', createdBy: 'akash@x.in' },
-      { syncAbsences: false },
-    )
+    expect(screen.getByTestId('quiz-modal')).toHaveAttribute('data-email', 'akash@x.in')
+    await user.click(screen.getByText('close-quiz'))
     expect(screen.queryByTestId('quiz-modal')).not.toBeInTheDocument()
   })
 

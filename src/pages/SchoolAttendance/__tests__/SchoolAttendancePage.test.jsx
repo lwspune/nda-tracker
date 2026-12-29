@@ -537,7 +537,7 @@ describe('SchoolAttendancePage — Written Quiz', () => {
   it('scopes the quiz to a class the teacher actually teaches', async () => {
     await openQuiz()
     // t1 teaches only Maths/12th_A, so it opens straight into that quiz.
-    expect(screen.getByText(/Written Quiz — Maths · 12th_A/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Written Quiz: Maths · 12th_A' })).toBeInTheDocument()
   })
 
   it('keeps Save disabled until every student is marked or ticked absent', async () => {

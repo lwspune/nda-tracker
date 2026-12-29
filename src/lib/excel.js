@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx'
 import { parsePunchSheet } from './punchReport'
+import { subjectFromName } from './examSubjects'
 
 // How many non-reconciling students to NAME. A wholly broken sheet would otherwise
 // list the whole class; the count is always exact, only the sample is capped.
@@ -8,12 +9,11 @@ const RECONCILE_SAMPLE = 5
 const round2 = v => Math.round(v * 100) / 100
 
 // Detect exam-level subject by *presence* of a known keyword in the name.
-// Returns a value guaranteed to be in the canonical SUBJECTS list.
+// Returns one of EXAM_SUBJECTS, or '' when the name names none (or several):
+// the wizard then asks. It used to fall back to Maths, which is how five
+// Chemistry mocks were saved as Maths (2026-12-29).
 export function detectSubjectFromName(name) {
-  if (!name) return 'Maths'
-  if (/\bgat\b/i.test(name)) return 'GAT'
-  if (/\bmaths?\b/i.test(name)) return 'Maths'
-  return 'Maths'
+  return subjectFromName(name)
 }
 
 // ============================================================

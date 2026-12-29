@@ -60,11 +60,13 @@ function makeWrittenExam(overrides = {}) {
 }
 
 // Fill the always-visible exam meta so only the marks decide save-ability.
-async function fillMeta(user, { name = 'Algebra Class Test', max = '100' } = {}) {
+async function fillMeta(user, { name = 'Algebra Class Test', max = '100', subject = 'Maths' } = {}) {
   await user.type(screen.getByLabelText(/exam name/i), name)
+  await user.selectOptions(screen.getByLabelText(/subject/i), subject)
   await user.clear(screen.getByLabelText(/max marks/i))
   await user.type(screen.getByLabelText(/max marks/i), max)
 }
+const absentBtn = (name) => screen.getByRole('button', { name: `${name} absent` })
 
 const grid = () => screen.getByRole('table', { name: /marks/i })
 const markInput = (name) => screen.getByLabelText(`Marks for ${name}`)
@@ -97,13 +99,15 @@ describe('OfflineExamModal — roster grid', () => {
     expect(within(grid()).getByText('Carol')).toBeInTheDocument()
   })
 
-  it('shows an entered-count so faculty can see what is left', async () => {
+  it('shows what is entered, absent and still to do', async () => {
     const user = userEvent.setup()
     renderModal()
     await user.click(screen.getByLabelText('B1'))
-    expect(screen.getByText(/0 of 2/i)).toBeInTheDocument()
+    expect(screen.getByText(/0 entered · 0 absent · 2 not entered/i)).toBeInTheDocument()
     await user.type(markInput('Alice'), '72')
-    expect(screen.getByText(/1 of 2/i)).toBeInTheDocument()
+    await user.click(absentBtn('Bob'))
+    expect(screen.getByText(/1 entered · 1 absent/i)).toBeInTheDocument()
+    expect(screen.queryByText(/not entered/i)).not.toBeInTheDocument()
   })
 
   it('saves typed marks as a totals-only exam with no questions', async () => {
@@ -126,15 +130,27 @@ describe('OfflineExamModal — roster grid', () => {
     expect(exam.students[0].responses).toEqual({})
   })
 
-  it('omits students left blank — a blank means they did not appear', async () => {
+  // 2026-12-29: a blank no longer means absent. It means "not entered yet", so
+  // a half-typed grid can never save as a room full of absentees.
+  it('omits a student ticked absent', async () => {
     const user = userEvent.setup()
     renderModal()
     await user.click(screen.getByLabelText('B1'))
     await fillMeta(user)
     await user.type(markInput('Alice'), '72')
+    await user.click(absentBtn('Bob'))
     await user.click(saveBtn())
 
     expect(addExam.mock.calls[0][0].students.map(s => s.name)).toEqual(['Alice'])
+  })
+
+  it('will not save while a student is neither marked nor absent', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.click(screen.getByLabelText('B1'))
+    await fillMeta(user)
+    await user.type(markInput('Alice'), '72')
+    expect(saveBtn()).toBeDisabled()
   })
 
   it('keeps an explicit 0 as a real mark', async () => {
@@ -143,6 +159,7 @@ describe('OfflineExamModal — roster grid', () => {
     await user.click(screen.getByLabelText('B1'))
     await fillMeta(user)
     await user.type(markInput('Alice'), '0')
+    await user.click(absentBtn('Bob'))
     await user.click(saveBtn())
 
     expect(addExam.mock.calls[0][0].students).toEqual([
@@ -150,7 +167,7 @@ describe('OfflineExamModal — roster grid', () => {
     ])
   })
 
-  it('blocks save until a name, a max and at least one mark are present', async () => {
+  it('blocks save until a name, a subject, a max and every student are done', async () => {
     const user = userEvent.setup()
     renderModal()
     await user.click(screen.getByLabelText('B1'))
@@ -160,6 +177,7 @@ describe('OfflineExamModal — roster grid', () => {
     expect(saveBtn()).toBeDisabled()      // meta only, no marks yet
 
     await user.type(markInput('Alice'), '72')
+    await user.type(markInput('Bob'), '50')
     expect(saveBtn()).toBeEnabled()
   })
 
@@ -170,7 +188,7 @@ describe('OfflineExamModal — roster grid', () => {
     await fillMeta(user, { max: '50' })
     await user.type(markInput('Alice'), '72')
 
-    expect(screen.getByText(/above the max/i)).toBeInTheDocument()
+    expect(screen.getByText(/above 50/i)).toBeInTheDocument()
     expect(saveBtn()).toBeDisabled()
   })
 })
@@ -221,7 +239,9 @@ describe('OfflineExamModal — editing an existing exam', () => {
   it('pre-fills the grid with the marks already recorded', () => {
     renderModal({}, { exam: makeWrittenExam() })
     expect(markInput('Alice')).toHaveValue(4)
-    expect(markInput('Bob')).toHaveValue(null)   // no result stored = did not appear
+    // No result stored = did not appear, so Bob starts ticked absent.
+    expect(markInput('Bob')).toBeDisabled()
+    expect(absentBtn('Bob')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('replaces the same exam rather than adding a new one', async () => {
@@ -302,7 +322,172 @@ describe('OfflineExamModal — editing an existing exam', () => {
   it('titles itself as an edit, not an add', () => {
     renderModal({}, { exam: makeWrittenExam() })
     expect(screen.getByRole('heading', { name: /edit marks/i })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /add offline exam/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /type the marks/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps a subject the list does not have', () => {
+    renderModal({}, { exam: makeWrittenExam({ subject: 'Drawing' }) })
+    expect(screen.getByLabelText(/subject/i)).toHaveValue('Drawing')
+  })
+})
+
+// ── Absent ticks (2026-12-29) ────────────────────────────────────────────────
+
+describe('OfflineExamModal — absent ticks', () => {
+  it('ticking Absent clears and locks that mark; unticking frees it', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.click(screen.getByLabelText('B1'))
+    await user.type(markInput('Bob'), '9')
+    await user.click(absentBtn('Bob'))
+    expect(markInput('Bob')).toBeDisabled()
+    expect(markInput('Bob')).toHaveValue(null)
+    await user.click(absentBtn('Bob'))
+    expect(markInput('Bob')).toBeEnabled()
+  })
+
+  it('"Mark the rest absent" ticks only the students still blank', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.click(screen.getByLabelText('B1'))
+    await user.click(screen.getByLabelText('B2'))
+    await user.type(markInput('Alice'), '72')
+    await user.click(screen.getByRole('button', { name: /mark the rest absent/i }))
+    expect(absentBtn('Alice')).toHaveAttribute('aria-pressed', 'false')
+    expect(absentBtn('Bob')).toHaveAttribute('aria-pressed', 'true')
+    expect(absentBtn('Carol')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/1 entered · 2 absent/i)).toBeInTheDocument()
+  })
+
+  it('says what a blank means', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.click(screen.getByLabelText('B1'))
+    expect(screen.getByText(/an empty box is not the same as absent/i)).toBeInTheDocument()
+  })
+})
+
+// ── Subject (2026-12-29) ─────────────────────────────────────────────────────
+//
+// The form used to start on Maths, so Science and Chemistry unit tests were
+// saved as Maths. Now the name picks the subject when it names one, and
+// otherwise the form waits for a choice.
+
+describe('OfflineExamModal — subject', () => {
+  it('starts with no subject and offers the school subjects', () => {
+    renderModal()
+    const select = screen.getByLabelText(/subject/i)
+    expect(select).toHaveValue('')
+    for (const s of ['Science', 'Social Science', 'Marathi', 'Hindi', 'Sanskrit', 'IT', 'Chemistry']) {
+      expect(within(select).getByRole('option', { name: s })).toBeInTheDocument()
+    }
+  })
+
+  it('picks the subject the name names', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.type(screen.getByLabelText(/exam name/i), 'Unit Test 2 Chemistry Karna Batch')
+    expect(screen.getByLabelText(/subject/i)).toHaveValue('Chemistry')
+  })
+
+  it('never overrides a subject someone chose', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.selectOptions(screen.getByLabelText(/subject/i), 'Science')
+    await user.type(screen.getByLabelText(/exam name/i), 'Unit Test 2 Maths')
+    expect(screen.getByLabelText(/subject/i)).toHaveValue('Science')
+  })
+
+  it('will not save without a subject', async () => {
+    const user = userEvent.setup()
+    renderModal()
+    await user.click(screen.getByLabelText('B1'))
+    await user.type(screen.getByLabelText(/exam name/i), 'Rotational motion')
+    await user.type(screen.getByLabelText(/max marks/i), '30')
+    await user.type(markInput('Alice'), '20')
+    await user.type(markInput('Bob'), '25')
+    expect(saveBtn()).toBeDisabled()
+    await user.selectOptions(screen.getByLabelText(/subject/i), 'Physics')
+    expect(saveBtn()).toBeEnabled()
+    await user.click(saveBtn())
+    expect(addExam.mock.calls[0][0].subject).toBe('Physics')
+  })
+})
+
+// ── A teacher's Written Quiz (2026-12-29) ────────────────────────────────────
+//
+// The same form, for one class the teacher teaches. Stamped source 'teacher'
+// so parents' reports say "Written Quiz", and it never messages parents.
+
+describe("OfflineExamModal — a teacher's Written Quiz", () => {
+  const teacher = { target: { key: 'Maths|B1', subject: 'Maths', batchName: 'B1' }, email: 't@lws.test' }
+  const renderQuiz = (overrides = {}, props = {}) => renderModal(overrides, { teacher, date: '2026-12-29', ...props })
+
+  it('is titled for the class and fixes its subject and batch', () => {
+    renderQuiz()
+    expect(screen.getByRole('heading', { name: 'Written Quiz: Maths · B1' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/subject/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('B1')).not.toBeInTheDocument()
+    expect(within(grid()).getByText('Alice')).toBeInTheDocument()
+  })
+
+  it('has none of the office extras', () => {
+    renderQuiz()
+    expect(screen.queryByLabelText(/branch/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: /upload/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /flag absentees/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/nothing here is sent to parents/i)).toBeInTheDocument()
+  })
+
+  it('saves as the teacher, for the class and date, never messaging parents', async () => {
+    const user = userEvent.setup()
+    renderQuiz()
+    await user.type(screen.getByLabelText(/quiz name/i), 'Trig test')
+    await user.type(screen.getByLabelText(/max marks/i), '20')
+    await user.type(markInput('Alice'), '18')
+    await user.click(absentBtn('Bob'))
+    await user.click(screen.getByRole('button', { name: /save written quiz/i }))
+
+    expect(replaceExam).not.toHaveBeenCalled()
+    const [exam, opts] = addExam.mock.calls[0]
+    expect(exam).toMatchObject({
+      name: 'Trig test', date: '2026-12-29', subject: 'Maths', batch: 'B1', maxMarks: 20,
+      source: 'teacher', createdBy: 't@lws.test', questions: [],
+    })
+    expect(exam.id).toMatch(/^wq_/)
+    expect(exam.students.map(s => [s.name, s.totalMarks])).toEqual([['Alice', 18]])
+    expect(opts).toEqual({ syncAbsences: false })
+  })
+
+  it('warns, but does not replace, when the class already has a test that day', async () => {
+    const user = userEvent.setup()
+    renderQuiz({ exams: [{ id: 'e1', date: '2026-12-29', subject: 'Maths', batch: 'B1', name: 'Earlier test' }] })
+    expect(screen.getByText(/already exists on this date/i)).toBeInTheDocument()
+    expect(screen.getByText('Earlier test')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/quiz name/i), 'Second test')
+    await user.type(screen.getByLabelText(/max marks/i), '10')
+    await user.type(markInput('Alice'), '5')
+    await user.click(screen.getByRole('button', { name: /mark the rest absent/i }))
+    await user.click(screen.getByRole('button', { name: /save written quiz/i }))
+    expect(replaceExam).not.toHaveBeenCalled()
+    expect(addExam.mock.calls[0][0].name).toBe('Second test')
+  })
+
+  it('needs at least one mark: a room of absentees is not a test', async () => {
+    const user = userEvent.setup()
+    renderQuiz()
+    await user.type(screen.getByLabelText(/quiz name/i), 'Trig test')
+    await user.type(screen.getByLabelText(/max marks/i), '20')
+    await user.click(screen.getByRole('button', { name: /mark the rest absent/i }))
+    expect(screen.getByRole('button', { name: /save written quiz/i })).toBeDisabled()
+  })
+
+  it('edits a saved quiz in place, still never messaging parents', async () => {
+    const user = userEvent.setup()
+    renderQuiz({}, { exam: makeWrittenExam({ createdBy: 't@lws.test' }) })
+    expect(screen.getByLabelText(/quiz name/i)).toHaveValue('Sets')
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+    expect(replaceExam).toHaveBeenCalledWith('wq_1', expect.objectContaining({ source: 'teacher' }), { syncAbsences: false })
   })
 })
 

@@ -5,7 +5,7 @@ import {
   findTeacherByEmail, getTeacherLecturesForDate, withFilingStatus, getTeacherBatches,
   getTeacherSubjectBatches,
 } from '../../lib/teacherDay'
-import WrittenQuizModal from './WrittenQuizModal'
+import OfflineExamModal from '../../components/upload/OfflineExamModal'
 import WrittenTestsCard from '../WrittenTests/WrittenTestsCard'
 import AddTest from '../AddTest/AddTest'
 import { addTestChoices } from '../AddTest/choices'
@@ -70,7 +70,6 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   const setHomeworkDefaulters = useStore(s => s.setHomeworkDefaultersForItem)
   const getHomeworkForDate  = useStore(s => s.getHomeworkForDate)
   const exams               = useStore(s => s.exams)
-  const replaceExam         = useStore(s => s.replaceExam)
   const deleteExam          = useStore(s => s.deleteExam)
   const deleteSubmission    = useStore(s => s.deleteLectureSubmission)
 
@@ -344,15 +343,6 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
     const ok = await setHomeworkDefaulters(date, hwItem.subject, hwItem.chapter, hwItem.type, lwsIds)
     setHwItem(null)
     if (ok) setRefresh(n => n + 1)
-  }
-
-  // Written Quiz save. `syncAbsences:false` is passed EXPLICITLY on both paths,
-  // not left to a default: it is the one thing on this page that could reach a
-  // parent (exam absences drive a WhatsApp flow), and capture surfaces never
-  // send. `createdBy` is the office's review-after visibility.
-  async function handleSaveQuiz(exam) {
-    if (quizModal?.exam) replaceExam(quizModal.exam.id, { ...exam, createdBy: email ?? null }, { syncAbsences: false })
-    setQuizModal(null)
   }
 
   function handleDeleteQuiz(exam) {
@@ -650,16 +640,12 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
         onClose={() => setModalLecture(null)}
       />
 
-      <WrittenQuizModal
-        open={quizModal !== null && quizModal.target !== null}
-        target={quizModal?.target ?? null}
-        existingExam={quizModal?.exam ?? null}
-        date={date}
-        exams={exams}
-        studentProfiles={studentProfiles}
-        onSave={handleSaveQuiz}
-        onClose={() => setQuizModal(null)}
-      />
+      {/* Editing a Written Quiz: the shared marks form in teacher mode, which
+          never messages parents (it saves with syncAbsences false). */}
+      {quizModal?.target && (
+        <OfflineExamModal exam={quizModal.exam ?? null} teacher={{ target: quizModal.target, email: email ?? null }}
+                          date={date} onClose={() => setQuizModal(null)} />
+      )}
 
       {hwForm && (
         <ModalShell

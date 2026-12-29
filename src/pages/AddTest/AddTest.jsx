@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import useStore from '../../store/useStore'
 import { ModalShell } from '../../components/ui'
-import WrittenQuizModal from '../SchoolAttendance/WrittenQuizModal'
+import OfflineExamModal from '../../components/upload/OfflineExamModal'
 import UploadWrittenTestModal from '../WrittenTests/UploadWrittenTestModal'
 
 // The one way to add a test's results (2026-12-29; choices.js says who gets
 // what). On the Exams page and on the teacher's My Lectures page.
 //
-// It owns the flows a teacher can start from either page (the Written Quiz and
-// a new PYQ Vault test); the office grid and the Excel wizard stay with the
+// It owns the flows a teacher can start from either page (the Written Quiz,
+// which is the shared marks form in teacher mode, and a new PYQ Vault test); the office grid and the Excel wizard stay with the
 // Exams page, which also opens them for editing, so those come in as callbacks.
 //
 //   choices        - from addTestChoices
@@ -41,9 +41,6 @@ export default function AddTest({
   choices, mode, email, date, quizTargets = [], writtenTargets = [],
   onOffline, onEvalbee, buttonClassName = 'btn btn-primary',
 }) {
-  const exams = useStore(s => s.exams)
-  const studentProfiles = useStore(s => s.studentProfiles)
-  const addExam = useStore(s => s.addExam)
   const loadWrittenTests = useStore(s => s.loadWrittenTests)
 
   const [picking, setPicking] = useState(false)
@@ -58,12 +55,6 @@ export default function AddTest({
     if (choice.via === 'offline') return onOffline?.()
     if (quizTargets.length === 1) return setQuizTarget(quizTargets[0])
     setQuizClassPick(true)
-  }
-
-  function saveQuiz(exam) {
-    // Absence sync is passed explicitly false: a Written Quiz never messages parents.
-    addExam({ ...exam, createdBy: email ?? null }, { syncAbsences: false })
-    setQuizTarget(null)
   }
 
   return (
@@ -121,15 +112,10 @@ export default function AddTest({
         </ModalShell>
       )}
 
-      <WrittenQuizModal
-        open={quizTarget !== null}
-        target={quizTarget}
-        date={date}
-        exams={exams}
-        studentProfiles={studentProfiles}
-        onSave={saveQuiz}
-        onClose={() => setQuizTarget(null)}
-      />
+      {quizTarget && (
+        <OfflineExamModal teacher={{ target: quizTarget, email: email ?? null }} date={date}
+                          onClose={() => setQuizTarget(null)} />
+      )}
 
       {vaultOpen && (
         <UploadWrittenTestModal targets={writtenTargets} mode={mode} email={email} test={null}
