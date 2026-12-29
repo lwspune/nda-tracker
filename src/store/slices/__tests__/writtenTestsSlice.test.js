@@ -233,3 +233,27 @@ describe('decideQuestion', () => {
     expect(log).toEqual([])
   })
 })
+
+describe('assignWrittenTest', () => {
+  it('calls the assign function with the trimmed, lowercased email, then reloads', async () => {
+    const { log } = fake()
+    const r = await store().get().assignWrittenTest({ id: 'wt_1', status: 'open', createdBy: 'office@x.in' }, ' Bina@X.in ')
+    expect(r).toEqual({ ok: true })
+    expect(supabase.rpc).toHaveBeenCalledWith('written_test_assign', { p_test: 'wt_1', p_email: 'bina@x.in' })
+    expect(log.some(([kind, table]) => kind === 'rpc' || table === 'written_tests')).toBe(true)
+  })
+
+  it('refuses a published test without calling the database', async () => {
+    fake()
+    const r = await store().get().assignWrittenTest({ id: 'wt_1', status: 'approved', createdBy: 'office@x.in' }, 'bina@x.in')
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/published/i)
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+
+  it("passes the database's refusal on", async () => {
+    fake({ rpcError: { message: 'only an admin can assign a written test' } })
+    const r = await store().get().assignWrittenTest({ id: 'wt_1', status: 'open', createdBy: 'office@x.in' }, 'bina@x.in')
+    expect(r).toEqual({ ok: false, error: 'only an admin can assign a written test' })
+  })
+})

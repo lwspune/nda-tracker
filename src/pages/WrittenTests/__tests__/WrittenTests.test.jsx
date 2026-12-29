@@ -72,6 +72,60 @@ describe('WrittenTestsCard', () => {
     render(<WrittenTestsCard mode="admin" email="a@x.in" targets={[]} />)
     expect(screen.getByText('Unit test 3')).toBeTruthy()
   })
+
+  it("shows a teacher a test assigned to them whatever the email's case", () => {
+    mockStore.writtenTests = [test({ createdBy: 'T@X.in' })]
+    render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[]} />)
+    expect(screen.getByText('Unit test 3')).toBeTruthy()
+  })
+})
+
+describe('Assigning a written test to a teacher', () => {
+  beforeEach(() => {
+    mockStore.timetableTeachers = [
+      { id: 't1', name: 'Akash Rathod Sir', email: 'akash@x.in' },
+      { id: 't2', name: 'Bina Madam', email: 'bina@x.in' },
+    ]
+    mockStore.timetableMappings = [{ id: 'm1', teacherId: 't2', subject: 'Physics' }]
+    mockStore.timetables = [{ batchName: 'NDA A', grid: { mon: { p1: { type: 'class', mappingId: 'm1' } } } }]
+    mockStore.assignWrittenTest = vi.fn(async () => ({ ok: true }))
+  })
+
+  it("shows the admin each test's teacher and lets them change it", async () => {
+    mockStore.writtenTests = [test({ createdBy: 'akash@x.in' })]
+    render(<WrittenTestsCard mode="admin" email="a@x.in" targets={[]} />)
+    expect(screen.getByText('Teacher: Akash Rathod Sir')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Change the teacher for Unit test 3' }))
+    const pick = screen.getByRole('combobox', { name: 'Teacher for Unit test 3' })
+    // Who teaches Physics to NDA A comes first.
+    expect(within(pick).getByRole('group', { name: 'Teaches Physics to NDA A' })).toBeTruthy()
+    fireEvent.change(pick, { target: { value: 'bina@x.in' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save teacher' }))
+    await waitFor(() => expect(mockStore.assignWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_1' }), 'bina@x.in'))
+    expect(await screen.findByText('Unit test 3 is now with Bina Madam.')).toBeTruthy()
+  })
+
+  it("shows the database's refusal and keeps the picker open", async () => {
+    mockStore.assignWrittenTest = vi.fn(async () => ({ ok: false, error: 'only an admin can assign a written test' }))
+    mockStore.writtenTests = [test({ createdBy: 'akash@x.in' })]
+    render(<WrittenTestsCard mode="admin" email="a@x.in" targets={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Change the teacher for Unit test 3' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Teacher for Unit test 3' }), { target: { value: 'bina@x.in' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save teacher' }))
+    expect(await screen.findByText('only an admin can assign a written test')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Teacher for Unit test 3' })).toBeTruthy()
+  })
+
+  it('gives a teacher no Change button, and a published test none either', () => {
+    mockStore.writtenTests = [test({ createdBy: 't@x.in' })]
+    const { unmount } = render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[]} />)
+    expect(screen.queryByRole('button', { name: /Change the teacher/ })).toBeNull()
+    unmount()
+    mockStore.writtenTests = [test({ status: 'approved', publishedAt: '2026-12-28T10:00:00Z', createdBy: 'akash@x.in' })]
+    render(<WrittenTestsCard mode="admin" email="a@x.in" targets={[]} />)
+    expect(screen.getByText('Teacher: Akash Rathod Sir')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Change the teacher/ })).toBeNull()
+  })
 })
 
 describe('UploadWrittenTestModal', () => {
