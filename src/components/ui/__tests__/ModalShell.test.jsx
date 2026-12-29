@@ -87,3 +87,32 @@ describe('ModalShell — dialog semantics', () => {
     opener.remove()
   })
 })
+
+describe('ModalShell — fullScreen', () => {
+  // A long review (chapter bars, answer strips, a mark box per question) in an
+  // 85%-high floating card leaves a phone a few lines of room. fullScreen fills
+  // the phone edge to edge and grows to a large panel from the sm breakpoint.
+  it('fills a phone screen edge to edge', () => {
+    render(<ModalShell title="T" onClose={vi.fn()} fullScreen>body</ModalShell>)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.className).toContain('h-[100dvh]')
+    expect(dialog.className).toContain('rounded-none')
+    expect(dialog.style.maxHeight).toBe('')
+    expect(screen.getByTestId('modal-backdrop').className).toContain('p-0')
+  })
+
+  it('is a large panel from the sm breakpoint up', () => {
+    render(<ModalShell title="T" onClose={vi.fn()} fullScreen>body</ModalShell>)
+    const cls = screen.getByRole('dialog').className
+    expect(cls).toContain('sm:h-[92vh]')
+    expect(cls).toContain('sm:max-w-5xl')
+    expect(cls).toContain('sm:rounded-2xl')
+  })
+
+  it('leaves an ordinary modal as it was', () => {
+    render(<ModalShell title="T" onClose={vi.fn()}>body</ModalShell>)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.className).not.toContain('h-[100dvh]')
+    expect(dialog.style.maxHeight).toBe('85vh')
+  })
+})

@@ -219,7 +219,7 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   )
 
   return (
-    <ModalShell title={`Review: ${test.name}`} onClose={onClose} footer={footer} wide>
+    <ModalShell title={`Review: ${test.name}`} onClose={onClose} footer={footer} fullScreen>
       {!detail ? (
         <div className="flex items-center gap-2 text-ink-3"><Spinner size="sm" /> Loading the grades…</div>
       ) : (

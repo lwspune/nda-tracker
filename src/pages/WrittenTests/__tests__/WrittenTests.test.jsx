@@ -331,6 +331,12 @@ describe('ReviewWrittenTestModal', () => {
     mockStore.studentProfiles = { Asha: { name: 'Asha', lwsId: 'L1', batches: ['NDA A'] }, Ravi: { name: 'Ravi', lwsId: 'L2', batches: ['NDA A'] } }
   })
 
+  it('opens full screen, so a phone has room to review', () => {
+    mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByRole('dialog').className).toContain('h-[100dvh]')
+  })
+
   it('accepts PYQ Vault\'s marks as they are', async () => {
     mockStore.writtenTestDetail = { wt_1: detail([grade()]) }
     render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
