@@ -7,6 +7,8 @@ import {
 } from '../../lib/teacherDay'
 import WrittenQuizModal from './WrittenQuizModal'
 import WrittenTestsCard from '../WrittenTests/WrittenTestsCard'
+import { teacherWrittenTargets } from '../../lib/writtenTests/targets'
+import { visibleBatchOptions } from '../../lib/batchVisibility'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { resolveOnLeave } from '../../lib/analytics/chain'
 import MarkAbsenteesModal from '../Attendance/MarkAbsenteesModal'
@@ -55,6 +57,8 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   const timetables          = useStore(s => s.timetables)
   const mappings            = useStore(s => s.timetableMappings)
   const teachers            = useStore(s => s.timetableTeachers)
+  const syllabusBatches     = useStore(s => s.syllabusBatches)
+  const archivedBatches     = useStore(s => s.archivedBatches)
   const setForPeriod        = useStore(s => s.setLectureAbsenteesForPeriod)
   const getAbsencesForDate  = useStore(s => s.getLectureAbsencesForDate)
   const submitLecture       = useStore(s => s.submitLecture)
@@ -119,6 +123,13 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   const quizTargets = useMemo(
     () => getTeacherSubjectBatches({ teacherId: teacher?.id, timetables, mappings }),
     [teacher, timetables, mappings],
+  )
+  // Written tests also take a linked subject with no period anywhere, for any
+  // batch (lib/writtenTests/targets). Quizzes keep to the timetable.
+  const writtenTargets = useMemo(
+    () => teacherWrittenTargets({ teacherId: teacher?.id, timetables, mappings,
+      batches: visibleBatchOptions(syllabusBatches || [], archivedBatches || []) }),
+    [teacher, timetables, mappings, syllabusBatches, archivedBatches],
   )
 
   // This teacher's own Written Quizzes on the selected date — so they can fix a
@@ -583,7 +594,7 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
 
           {/* Written tests graded by PYQ Vault: the teacher uploads the paper and
               the sheets, then checks every question before results go out. */}
-          <WrittenTestsCard mode="teacher" email={email} targets={quizTargets} />
+          <WrittenTestsCard mode="teacher" email={email} targets={writtenTargets} />
 
           {/* The teacher's own quizzes for the day — editable and deletable by
               their creator, so a mistyped mark doesn't need the office. */}

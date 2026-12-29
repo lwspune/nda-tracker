@@ -402,7 +402,7 @@ export function TeacherPortal({ session, onLogout }) {
     schoolAttendance: <SchoolAttendancePage email={session?.user?.email} onLogout={onLogout} />,
     hostelAttendance: <HostelAttendancePage email={session?.user?.email} onLogout={onLogout} />,
     dashboard:  <DashboardPage />,
-    exams:      <ExamsPage canUploadResults={resultsAccess} />,
+    exams:      <ExamsPage canUploadResults={resultsAccess} email={session?.user?.email} />,
     scan:       <ScanSheetsPage />,
     quizzes:    <QuizzesPage />,
     // Their own attendance, leave and periods. Only themselves: the page resolves

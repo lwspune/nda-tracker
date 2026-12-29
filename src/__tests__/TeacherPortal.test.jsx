@@ -37,7 +37,7 @@ vi.mock('../components/layout/Sidebar', () => ({
 }))
 vi.mock('../components/layout/StaleDataBanner', () => ({ default: () => null }))
 vi.mock('../pages/Exams', () => ({
-  default: ({ canUploadResults }) => <div data-testid="exams" data-can-upload={String(!!canUploadResults)} />,
+  default: ({ canUploadResults, email }) => <div data-testid="exams" data-can-upload={String(!!canUploadResults)} data-email={email ?? ''} />,
 }))
 vi.mock('../components/upload/UploadModal', () => ({ default: () => <div data-testid="upload-modal" /> }))
 vi.mock('../pages/Fees', () => ({
@@ -81,6 +81,14 @@ describe('TeacherPortal — Monthly Reports permission', () => {
 })
 
 describe('TeacherPortal — Upload exam results permission', () => {
+  // The written-tests card on the Exams page lists the tests assigned to this email.
+  it('passes the sign-in email to the Exams page', async () => {
+    state.activePage = 'exams'
+    asTeacher()
+    render(<TeacherPortal session={SESSION} onLogout={vi.fn()} />)
+    expect(await screen.findByTestId('exams')).toHaveAttribute('data-email', 'asha@lwspune.com')
+  })
+
   it('lets a teacher with the results switch upload on the Exams page', async () => {
     state.activePage = 'exams'
     asTeacher('results')
