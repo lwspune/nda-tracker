@@ -99,6 +99,7 @@ describe('Assigning a written test to a teacher', () => {
     const pick = screen.getByRole('combobox', { name: 'Teacher for Unit test 3' })
     // Who teaches Physics to NDA A comes first.
     expect(within(pick).getByRole('group', { name: 'Teaches Physics to NDA A' })).toBeTruthy()
+    expect(within(pick).getByRole('group', { name: 'Other teachers' })).toBeTruthy()
     fireEvent.change(pick, { target: { value: 'bina@x.in' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save teacher' }))
     await waitFor(() => expect(mockStore.assignWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_1' }), 'bina@x.in'))

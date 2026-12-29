@@ -21,20 +21,26 @@ export function teacherLabel(email, teachers) {
 }
 
 // Who the test can go to: the teachers of its subject in its batch first, then
-// everyone else with an email, each list by name.
+// everyone else with an email, each list by name. When nobody teaches the
+// subject in that batch's week (a subject on a teacher's list but not yet in
+// the grid), the subject's teachers in any batch come first instead.
 export function teacherOptions({ test, teachers, timetables, mappings }) {
   const key = `${test.subject}|${test.batch}`
+  const subject = String(test.subject ?? '').trim().toLowerCase()
   const byName = (a, b) => a.name.localeCompare(b.name)
-  const teaching = []
-  const others = []
-  for (const t of teachers ?? []) {
-    const email = normEmail(t?.email)
-    if (!email) continue
-    const row = { id: t.id, name: t.name ?? email, email }
-    const teaches = getTeacherSubjectBatches({ teacherId: t.id, timetables, mappings }).some(x => x.key === key)
-    ;(teaches ? teaching : others).push(row)
+  const rows = (teachers ?? []).filter(t => normEmail(t?.email)).map(t => ({
+    id: t.id, name: t.name ?? normEmail(t.email), email: normEmail(t.email),
+    inBatch: getTeacherSubjectBatches({ teacherId: t.id, timetables, mappings }).some(x => x.key === key),
+    inSubject: (mappings ?? []).some(m => m?.teacherId === t.id && String(m.subject ?? '').trim().toLowerCase() === subject),
+  }))
+  const byBatch = rows.some(r => r.inBatch)
+  const first = r => (byBatch ? r.inBatch : r.inSubject)
+  const strip = ({ id, name, email }) => ({ id, name, email })
+  return {
+    teaching: rows.filter(first).map(strip).sort(byName),
+    others: rows.filter(r => !first(r)).map(strip).sort(byName),
+    firstLabel: byBatch ? `Teaches ${test.subject} to ${test.batch}` : `Teaches ${test.subject}`,
   }
-  return { teaching: teaching.sort(byName), others: others.sort(byName) }
 }
 
 // '' when the test may move to this email, else why not.

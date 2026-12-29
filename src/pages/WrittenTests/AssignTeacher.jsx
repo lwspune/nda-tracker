@@ -35,7 +35,7 @@ export default function AssignTeacher({ test, onDone, onCancel }) {
               onChange={e => { setEmail(e.target.value); setError('') }}>
         <option value="">Pick a teacher</option>
         {options.teaching.length > 0 && (
-          <optgroup label={`Teaches ${test.subject} to ${test.batch}`}>
+          <optgroup label={options.firstLabel}>
             {options.teaching.map(t => <option key={t.email} value={t.email}>{t.name}</option>)}
           </optgroup>
         )}

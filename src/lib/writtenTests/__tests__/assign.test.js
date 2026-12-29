@@ -36,6 +36,18 @@ describe('teacherOptions', () => {
     expect(all.find(t => t.name === 'Akash Singh Sir').email).toBe('akashsingh@gmail.com')
   })
 
+  it('says the first group is that batch', () => {
+    expect(teacherOptions({ test, teachers, timetables, mappings }).firstLabel).toBe('Teaches Geography to NDA A')
+  })
+
+  it("falls back to the subject's teachers in any batch when nobody teaches it in this one", () => {
+    // Geography is on Akash's and Bina's lists, but no Geography period sits in NDA C's week.
+    const o = teacherOptions({ test: { ...test, batch: 'NDA C' }, teachers, timetables, mappings })
+    expect(o.teaching.map(t => t.name)).toEqual(['Akash Rathod Sir', 'Bina Madam'])
+    expect(o.firstLabel).toBe('Teaches Geography')
+    expect(o.others.map(t => t.name)).toEqual(['Akash Singh Sir'])
+  })
+
   it('copes with no timetable at all: everyone is in the rest', () => {
     const o = teacherOptions({ test, teachers, timetables: null, mappings: null })
     expect(o.teaching).toEqual([])
