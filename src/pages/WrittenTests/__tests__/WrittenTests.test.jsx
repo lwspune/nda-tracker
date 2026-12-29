@@ -359,6 +359,38 @@ describe('ReviewWrittenTestModal', () => {
     expect(mockStore.publishWrittenTest).not.toHaveBeenCalled()
   })
 
+  it('folds away full-marks questions PYQ Vault was sure about, and keeps the unsure one in view', () => {
+    mockStore.writtenTestDetail = { wt_1: detail([
+      grade(),
+      grade({ label: '2', position: 2, maxMarks: 2, aiAwarded: 2, awarded: 2, earned: 'Full answer', missing: null }),
+      grade({ label: '3', position: 3, maxMarks: 2, aiAwarded: 2, awarded: 2, earned: 'Faint answer', missing: null, checkThis: 'Faint ink' }),
+    ]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByText('To review · 2 questions')).toBeTruthy()
+    expect(screen.getByText('Full marks · check')).toBeTruthy()
+    expect(screen.queryByText('Full answer')).toBeNull()
+    const fold = screen.getByRole('button', { name: /1 question got full marks/ })
+    expect(fold).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(fold)
+    expect(fold).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByText('Full answer')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Check Q.2' }))
+    expect(screen.getByText('Full answer')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Accept' })).toHaveLength(3)
+  })
+
+  it('publishes with full marks unopened, and the confirm says they are not checked', () => {
+    mockStore.writtenTestDetail = { wt_1: detail([
+      grade({ decision: 'accepted' }),
+      grade({ label: '2', position: 2, maxMarks: 2, aiAwarded: 2, awarded: 2 }),
+    ]) }
+    render(<ReviewWrittenTestModal test={test()} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    expect(screen.getByText('Nothing left to review.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Publish results' }))
+    expect(screen.getByText(/1 full-mark question you did not check keeps PYQ Vault’s marks, saved as not checked by you/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Yes, publish' })).toBeTruthy()
+  })
+
   it('publishes after a confirm that names the students with no sheet', async () => {
     const onClose = vi.fn()
     mockStore.writtenTestDetail = { wt_1: detail([grade({ decision: 'accepted' })]) }

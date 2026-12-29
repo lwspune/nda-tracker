@@ -63,7 +63,9 @@ export function feedbackEntries(tests, sheets, grades) {
     return {
       testId: t.id, name: t.name, date: t.test_date, subject: t.subject, maxMarks: n(t.max_marks), scheme: t.scheme ?? null,
       approvedAt: t.approved_at, publishedAt: t.published_at ?? null, approvedBy: t.approved_by ?? null,
-      reviewed: rows.filter(g => g.decision).length,
+      // 'unchecked' = full marks the teacher never opened: not a review.
+      reviewed: rows.filter(g => g.decision === 'accepted' || g.decision === 'edited').length,
+      notChecked: rows.filter(g => g.decision === 'unchecked').length,
       changes: rows.filter(g => g.decision === 'edited').map(g => ({
         lwsId: g.lws_id, label: g.label, maxMarks: n(g.max_marks), aiOutcome: g.ai_outcome, aiAwarded: n(g.ai_awarded),
         outcome: g.outcome, awarded: n(g.awarded), earned: g.earned ?? '', missing: g.missing ?? '', cause: g.cause ?? null,
