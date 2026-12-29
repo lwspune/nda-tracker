@@ -8,7 +8,14 @@ import { useEffect, useId, useRef } from 'react'
 // reach it is to scroll past a nested scroll container. Every hand-rolled modal
 // in this codebase already separates its footer this way — this is that shape,
 // shared. Consumers that pass no footer render exactly as before.
-export default function ModalShell({ title, onClose, children, footer = null, wide = false }) {
+// fullScreen: a phone gets the whole screen (no floating card, no rounded
+// corners), and from the sm breakpoint up a large panel. For long reviews,
+// where an 85%-high card leaves a phone a few lines of room.
+export default function ModalShell({ title, onClose, children, footer = null, wide = false, fullScreen = false }) {
+  const panelSize = fullScreen
+    ? 'h-[100dvh] rounded-none sm:h-[92vh] sm:max-w-5xl sm:rounded-2xl'
+    : `rounded-2xl ${wide ? 'max-w-2xl' : 'max-w-md'}`
+
   const titleId = useId()
   const panelRef = useRef(null)
   const returnFocusTo = useRef(null)
@@ -36,7 +43,7 @@ export default function ModalShell({ title, onClose, children, footer = null, wi
   return (
     <div
       data-testid="modal-backdrop"
-      className="fixed inset-0 z-[1000] flex items-center justify-center p-4"
+      className={`fixed inset-0 z-[1000] flex items-center justify-center ${fullScreen ? 'p-0 sm:p-4' : 'p-4'}`}
       style={{ background: 'rgba(15,18,45,0.55)', backdropFilter: 'blur(6px)' }}
       onClick={onClose}
     >
@@ -46,8 +53,8 @@ export default function ModalShell({ title, onClose, children, footer = null, wi
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`bg-surface rounded-2xl shadow-xl w-full ${wide ? 'max-w-2xl' : 'max-w-md'} flex flex-col overflow-hidden focus:outline-none`}
-        style={{ maxHeight: '85vh' }}
+        className={`bg-surface shadow-xl w-full ${panelSize} flex flex-col overflow-hidden focus:outline-none`}
+        style={fullScreen ? undefined : { maxHeight: '85vh' }}
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
