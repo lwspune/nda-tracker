@@ -6,7 +6,7 @@ import { detectBatch } from '../../lib/matchStudents'
 import { dominantBranch } from '../../lib/students/dominantBranch'
 import { visibleBatchOptions, isArchivedBatch } from '../../lib/batchVisibility'
 import { getExamBatches } from '../../lib/analytics'
-import { SUBJECTS } from '../../lib/ndaFreq'
+import { EXAM_SUBJECTS } from '../../lib/examSubjects'
 import { Alert, DropZone, Spinner } from '../ui'
 import KeyMismatchPanel from './KeyMismatchPanel'
 import useStore from '../../store/useStore'
@@ -166,7 +166,7 @@ export default function ReuploadResultsModal({ exam, onClose }) {
   )].sort()
   // A <select> renders the FIRST option when its value isn't in the list, so an
   // off-list subject would read as "Maths" and be saved as Maths on the next save.
-  const subjectOptions = SUBJECTS.includes(subject) ? SUBJECTS : [subject, ...SUBJECTS]
+  const subjectOptions = EXAM_SUBJECTS.includes(subject) ? EXAM_SUBJECTS : [subject, ...EXAM_SUBJECTS]
 
   function handleSave() {
     if (!canSave) return

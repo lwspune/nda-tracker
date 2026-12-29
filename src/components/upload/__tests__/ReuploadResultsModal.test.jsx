@@ -515,6 +515,17 @@ describe('ReuploadResultsModal — subject, batch, branch', () => {
     expect(calledExam.subject).toBe('GAT')
   })
 
+  it('offers the school subjects too (a Science unit test can be corrected to Science)', async () => {
+    const user = userEvent.setup()
+    const { container } = renderModal(makeExam({ subject: 'Maths' }))
+    await uploadFile(container, user)
+    await waitFor(() => expect(screen.getByLabelText(/^subject$/i)).toHaveValue('Maths'))
+    await user.selectOptions(screen.getByLabelText(/^subject$/i), 'Science')
+    await user.click(saveBtn())
+    const [, calledExam] = mockStore.replaceExam.mock.calls[0]
+    expect(calledExam.subject).toBe('Science')
+  })
+
   // A <select> cannot display a value absent from its options — it renders the
   // first one, so a wrong value reads as correct and gets saved.
   it('shows a subject outside the canonical list rather than silently swapping it', async () => {

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Alert } from '../ui'
-import { SUBJECTS } from '../../lib/ndaFreq'
+import { EXAM_SUBJECTS } from '../../lib/examSubjects'
 import { getExamBatches } from '../../lib/analytics'
 import { dominantBranch } from '../../lib/students/dominantBranch'
 import { visibleBatchOptions, isArchivedBatch } from '../../lib/batchVisibility'
@@ -14,13 +14,13 @@ export default function Step2Review({ state, onChange, onNext, onBack }) {
     batchTotalCount, batch, branch,
   } = state
 
-  // Guard: if state.subject is set to something not in SUBJECTS (e.g. "2"
-  // from a faulty Step1 detection), the <select> would render the first
-  // option ("Maths") visually while the underlying state stayed wrong —
-  // the user would see the right value and never trigger onChange.
+  // Guard: if state.subject is set to something not in EXAM_SUBJECTS (e.g. "2"
+  // from a faulty Step1 detection), the <select> would show a value the state
+  // does not hold. Cleared rather than turned into Maths (2026-12-29): Next
+  // then waits for a real choice.
   useEffect(() => {
-    if (subject && !SUBJECTS.includes(subject)) {
-      onChange({ subject: 'Maths' })
+    if (subject && !EXAM_SUBJECTS.includes(subject)) {
+      onChange({ subject: '' })
     }
   }, [subject, onChange])
 
@@ -136,18 +136,20 @@ export default function Step2Review({ state, onChange, onNext, onBack }) {
       </div>
 
       <div className="mb-4">
-        <label className="form-label">
-          Subject
+        <label className="form-label" htmlFor="wiz-subject">
+          Subject <span className="text-danger">*</span>
           <span className="ml-2 text-[10px] font-normal normal-case tracking-normal text-ink-3">
             default chapter if no tags file
           </span>
         </label>
         <select
+          id="wiz-subject"
           className="form-input"
-          value={subject || 'Maths'}
+          value={subject || ''}
           onChange={e => onChange({ subject: e.target.value })}
         >
-          {SUBJECTS.map(s => (
+          <option value="" disabled>Choose a subject</option>
+          {EXAM_SUBJECTS.map(s => (
             <option key={s} value={s}>{s}</option>
           ))}
         </select>
@@ -255,7 +257,7 @@ export default function Step2Review({ state, onChange, onNext, onBack }) {
 
       <div className="flex justify-end gap-3 mt-2">
         <button onClick={onBack} className="btn btn-secondary">← Back</button>
-        <button onClick={onNext} className="btn btn-primary">Next: Tag Questions →</button>
+        <button onClick={onNext} disabled={!subject} className="btn btn-primary disabled:opacity-40 disabled:cursor-not-allowed">Next: Tag Questions →</button>
       </div>
     </div>
   )

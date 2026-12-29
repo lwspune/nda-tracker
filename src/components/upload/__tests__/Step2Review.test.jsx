@@ -6,8 +6,8 @@
 // remains the invalid value. The user sees "Maths" selected, doesn't
 // interact with the dropdown, and the bad value flows through to the DB.
 //
-// Fix: Step2Review must normalize an invalid subject to a known one
-// (calling onChange) on mount.
+// Fix: Step2Review clears an invalid subject (calling onChange) on mount, and
+// Next waits for a real one (2026-12-29: it used to become Maths).
 
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -46,9 +46,11 @@ function renderWith(stateOverrides, storeOverrides = {}) {
 beforeEach(() => vi.clearAllMocks())
 
 describe('Step2Review — subject normalization', () => {
-  it('auto-corrects an invalid subject ("2") to Maths via onChange', () => {
+  // 2026-12-29: an unknown subject is cleared, never turned into Maths, and the
+  // wizard asks for one rather than defaulting.
+  it('clears an invalid subject ("2") so it has to be chosen', () => {
     const { onChange } = renderWith({ subject: '2' })
-    expect(onChange).toHaveBeenCalledWith({ subject: 'Maths' })
+    expect(onChange).toHaveBeenCalledWith({ subject: '' })
   })
 
   it('does not call onChange when subject is already valid (Maths)', () => {
@@ -61,16 +63,21 @@ describe('Step2Review — subject normalization', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('does not call onChange when subject is undefined (will be displayed as Maths)', () => {
-    // Undefined falls through to the `value={subject || 'Maths'}` default;
-    // no need to mutate state.
-    const { onChange } = renderWith({ subject: undefined })
+  it('accepts a school subject', () => {
+    const { onChange } = renderWith({ subject: 'Science' })
     expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByLabelText(/subject/i)).toHaveValue('Science')
   })
 
-  it('auto-corrects another bogus subject ("5") to Maths', () => {
-    const { onChange } = renderWith({ subject: '5' })
-    expect(onChange).toHaveBeenCalledWith({ subject: 'Maths' })
+  it('shows no subject and blocks Next until one is chosen', () => {
+    renderWith({ subject: '' })
+    expect(screen.getByLabelText(/subject/i)).toHaveValue('')
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+  })
+
+  it('lets Next through once a subject is set', () => {
+    renderWith({ subject: 'Chemistry' })
+    expect(screen.getByRole('button', { name: /next/i })).toBeEnabled()
   })
 })
 
