@@ -25,7 +25,7 @@ vi.mock('../../store/useStore', () => ({
   default: (selector) => selector(mockStore),
 }))
 
-// Admin mode so the "+ Add Exam" button and subject dropdown are both visible
+// Admin mode so the "+ Add a test" button and subject dropdown are both visible
 vi.mock('../../config', () => ({ IS_READ_ONLY: false }))
 
 // Mock ModeContext so individual tests can override the mode
@@ -404,7 +404,7 @@ describe('Exams page — re-upload buttons (faculty mode)', () => {
 describe('Exams page — teacher upload permission', () => {
   beforeEach(() => { useMode.mockReturnValue('teacher') })
 
-  const UPLOAD_CONTROLS = [/add exam/i, /offline marks/i, /update results/i, /update tags/i]
+  const UPLOAD_CONTROLS = [/add a test/i, /update results/i, /update tags/i]
 
   it('shows no upload controls to a teacher without the permission', () => {
     setExams([makeExam(), makeWrittenExam()])
@@ -414,12 +414,24 @@ describe('Exams page — teacher upload permission', () => {
     }
   })
 
-  it('shows Add Exam, Offline marks and the MCQ re-uploads to a teacher with it', () => {
+  it('shows Add a test and the MCQ re-uploads to a teacher with it', async () => {
+    const user = userEvent.setup()
     setExams([makeExam()])
     render(<ExamsPage canUploadResults />)
     for (const name of UPLOAD_CONTROLS) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
+    await user.click(screen.getByRole('button', { name: /add a test/i }))
+    expect(screen.getByRole('button', { name: /i marked it myself/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /omr sheets/i })).toBeInTheDocument()
+  })
+
+  // The old separate buttons are gone: one way in.
+  it('has no separate Add Exam or Offline marks button', () => {
+    setExams([makeExam()])
+    renderExams()
+    expect(screen.queryByRole('button', { name: /^\+ add exam$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /offline marks/i })).not.toBeInTheDocument()
   })
 
   it('shows Edit marks on a written exam to a teacher with it', () => {
@@ -445,7 +457,8 @@ describe('Exams page — teacher upload permission', () => {
     const exam = makeExam()
     setExams([exam])
     render(<ExamsPage canUploadResults />)
-    await user.click(screen.getByRole('button', { name: /add exam/i }))
+    await user.click(screen.getByRole('button', { name: /add a test/i }))
+    await user.click(screen.getByRole('button', { name: /omr sheets/i }))
     expect(mockStore.openUploadModal).toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: /update results/i }))
     expect(screen.getByTestId('reupload-results-modal')).toHaveAttribute('data-exam-id', exam.id)
@@ -457,7 +470,7 @@ describe('Exams page — teacher upload permission', () => {
     setExams([makeExam()])
     renderExams()
     expect(screen.getByRole('button', { name: /delete exam/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /add exam/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add a test/i })).toBeInTheDocument()
   })
 })
 
@@ -518,11 +531,12 @@ describe('Exams page — written exams offer Edit marks, not re-upload', () => {
     expect(screen.queryByTestId('offline-exam-modal')).not.toBeInTheDocument()
   })
 
-  it('opens the marks grid with no exam from "+ Offline marks"', async () => {
+  it('opens the marks grid with no exam from "I marked it myself"', async () => {
     const user = userEvent.setup()
     setExams([makeExam()])
     renderExams()
-    await user.click(screen.getByRole('button', { name: /offline marks/i }))
+    await user.click(screen.getByRole('button', { name: /add a test/i }))
+    await user.click(screen.getByRole('button', { name: /i marked it myself/i }))
     expect(screen.getByTestId('offline-exam-modal')).toHaveAttribute('data-exam-id', '')
   })
 
@@ -913,16 +927,45 @@ describe('Exams page — written tests card', () => {
     expect(within(card).queryByRole('button', { name: /change the teacher/i })).not.toBeInTheDocument()
   })
 
-  it('lets a teacher whose subject has no period start a test', () => {
+  it('lets a teacher whose subject has no period start a test through Add a test', async () => {
+    const user = userEvent.setup()
     useMode.mockReturnValue('teacher')
+    setExams([makeExam()])
     render(<ExamsPage email="akash@x.in" />)
-    expect(screen.getByRole('button', { name: /grade a written test/i })).toBeEnabled()
+    expect(within(screen.getByTestId('written-tests')).queryByRole('button', { name: /grade a written test/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /add a test/i }))
+    expect(screen.getByRole('button', { name: /let pyq vault check it/i })).toBeInTheDocument()
+    // No timetabled class, so no Written Quiz; no results permission, so no Excel.
+    expect(screen.queryByRole('button', { name: /i marked it myself/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /omr sheets/i })).not.toBeInTheDocument()
   })
 
-  it('shows no card to staff in teacher mode with no teacher record', () => {
+  it('offers a teacher with a timetabled class the Written Quiz too', async () => {
+    const user = userEvent.setup()
     useMode.mockReturnValue('teacher')
+    mockStore.timetableMappings = [{ id: 'm-geo', subject: 'Geography', teacherId: 't1' }, { id: 'm-phy', subject: 'Physics', teacherId: 't1' }]
+    setExams([makeExam()])
+    render(<ExamsPage email="akash@x.in" />)
+    await user.click(screen.getByRole('button', { name: /add a test/i }))
+    expect(screen.getByRole('button', { name: /i marked it myself/i })).toHaveTextContent(/written quiz/i)
+  })
+
+  it('shows no card and no Add a test to staff in teacher mode with no teacher record', () => {
+    useMode.mockReturnValue('teacher')
+    setExams([makeExam()])
     render(<ExamsPage email="office@x.in" />)
     expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /add a test/i })).not.toBeInTheDocument()
+  })
+
+  it('hides the card from a teacher with no tests of their own', () => {
+    useMode.mockReturnValue('teacher')
+    mockStore.timetableTeachers = [{ id: 't1', name: 'Akash Rathod Sir', email: 'akash@x.in' }, { id: 't9', name: 'New Sir', email: 'new@x.in' }]
+    mockStore.timetableMappings = [{ id: 'm-geo', subject: 'Geography', teacherId: 't9' }]
+    setExams([makeExam()])
+    render(<ExamsPage email="new@x.in" />)
+    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add a test/i })).toBeInTheDocument()
   })
 
   it('still shows an admin every test', () => {

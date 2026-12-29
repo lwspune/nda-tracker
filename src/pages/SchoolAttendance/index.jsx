@@ -7,6 +7,8 @@ import {
 } from '../../lib/teacherDay'
 import WrittenQuizModal from './WrittenQuizModal'
 import WrittenTestsCard from '../WrittenTests/WrittenTestsCard'
+import AddTest from '../AddTest/AddTest'
+import { addTestChoices } from '../AddTest/choices'
 import { teacherWrittenTargets } from '../../lib/writtenTests/targets'
 import { visibleBatchOptions } from '../../lib/batchVisibility'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
@@ -68,7 +70,6 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   const setHomeworkDefaulters = useStore(s => s.setHomeworkDefaultersForItem)
   const getHomeworkForDate  = useStore(s => s.getHomeworkForDate)
   const exams               = useStore(s => s.exams)
-  const addExam             = useStore(s => s.addExam)
   const replaceExam         = useStore(s => s.replaceExam)
   const deleteExam          = useStore(s => s.deleteExam)
   const deleteSubmission    = useStore(s => s.deleteLectureSubmission)
@@ -98,9 +99,9 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   const [hwForm, setHwForm] = useState(null)
   const [hwItem, setHwItem] = useState(null)
   const [homeworkRows, setHomeworkRows] = useState([])
-  // Written Quiz: { target, exam? } — exam set when editing one already saved.
+  // Editing a saved Written Quiz: { target, exam }. A new one starts from
+  // "+ Add a test" (pages/AddTest, 2026-12-29).
   const [quizModal, setQuizModal] = useState(null)
-  const [quizPicker, setQuizPicker] = useState(false)
   // Raw absence rows, kept so an ad-hoc card can recover the time it was given
   // (lecture_submissions has no time columns; lecture_absences does).
   const [absenceRows, setAbsenceRows] = useState([])
@@ -350,9 +351,7 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
   // parent (exam absences drive a WhatsApp flow), and capture surfaces never
   // send. `createdBy` is the office's review-after visibility.
   async function handleSaveQuiz(exam) {
-    const withAuthor = { ...exam, createdBy: email ?? null }
-    if (quizModal?.exam) replaceExam(quizModal.exam.id, withAuthor, { syncAbsences: false })
-    else addExam(withAuthor, { syncAbsences: false })
+    if (quizModal?.exam) replaceExam(quizModal.exam.id, { ...exam, createdBy: email ?? null }, { syncAbsences: false })
     setQuizModal(null)
   }
 
@@ -490,19 +489,17 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
                 Homework
                 {hwTotal > 0 && <span className="ml-1.5 text-red-400 font-mono">{hwTotal}</span>}
               </button>
-              {/* Available even with nothing timetabled — a Sunday revision class
-                  is exactly the case nothing else in the system can record. */}
-              <button
-                type="button"
-                onClick={() => (quizTargets.length === 1
-                  ? setQuizModal({ target: quizTargets[0], exam: null })
-                  : setQuizPicker(true))}
-                disabled={quizTargets.length === 0}
-                className="btn text-[12px] min-h-[44px] px-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                aria-label="Add a Written Quiz"
-              >
-                + Written Quiz
-              </button>
+              {/* Available even with nothing timetabled today: a Sunday revision
+                  class is exactly the case nothing else in the system can record. */}
+              <AddTest
+                choices={addTestChoices({ canQuiz: quizTargets.length > 0, canVault: writtenTargets.length > 0 })}
+                mode="teacher"
+                email={email}
+                date={date}
+                quizTargets={quizTargets}
+                writtenTargets={writtenTargets}
+                buttonClassName="btn text-[12px] min-h-[44px] px-3"
+              />
               <button
                 type="button"
                 onClick={() => setAdhocForm({ batchName: teacherBatches[0] ?? '', subject: '', start: '', end: '' })}
@@ -663,37 +660,6 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
         onSave={handleSaveQuiz}
         onClose={() => setQuizModal(null)}
       />
-
-      {quizPicker && (
-        <ModalShell
-          title="Written Quiz — which class?"
-          onClose={() => setQuizPicker(false)}
-          footer={
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setQuizPicker(false)}
-                className="btn text-[13px] min-h-[44px] px-4"
-              >Cancel</button>
-            </div>
-          }
-        >
-          <div className="space-y-1">
-            {quizTargets.map(t => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => { setQuizModal({ target: t, exam: null }); setQuizPicker(false) }}
-                className="w-full text-left px-3 py-2 rounded min-h-[44px] hover:bg-surface-2
-                           focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-              >
-                <span className="text-[13px] font-semibold text-ink">{t.subject}</span>
-                <span className="text-[12px] text-ink-3"> · {t.batchName}</span>
-              </button>
-            ))}
-          </div>
-        </ModalShell>
-      )}
 
       {hwForm && (
         <ModalShell

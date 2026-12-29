@@ -529,7 +529,8 @@ describe('SchoolAttendancePage — homework is per class, not per period', () =>
 describe('SchoolAttendancePage — Written Quiz', () => {
   async function openQuiz() {
     render(<SchoolAttendancePage email="akash@lwspune.com" initialDate={THURSDAY} />)
-    fireEvent.click(await screen.findByRole('button', { name: /add a written quiz/i }))
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add a test' }))
+    fireEvent.click(screen.getByRole('button', { name: /i marked it myself/i }))
     return screen.findByLabelText(/quiz name/i)
   }
 
@@ -626,7 +627,15 @@ describe('SchoolAttendancePage — Written Quiz', () => {
   it('is disabled for a login with no classes of its own', async () => {
     mockStore.timetableMappings = [{ id: 'm-x', subject: 'Maths', teacherId: 'nobody' }]
     render(<SchoolAttendancePage email="akash@lwspune.com" initialDate={THURSDAY} />)
-    expect(await screen.findByRole('button', { name: /add a written quiz/i })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: '+ Add a test' })).toBeDisabled()
+  })
+
+  // One way in (2026-12-29): the separate Written Quiz and written-test buttons are gone.
+  it('has no separate Written Quiz or Grade a written test button', async () => {
+    render(<SchoolAttendancePage email="akash@lwspune.com" initialDate={THURSDAY} />)
+    await screen.findByRole('button', { name: '+ Add a test' })
+    expect(screen.queryByRole('button', { name: /add a written quiz/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /grade a written test/i })).not.toBeInTheDocument()
   })
 })
 
@@ -642,9 +651,12 @@ describe('SchoolAttendancePage — written test for an untimetabled subject', ()
     mockStore.writtenTests = []
   })
 
-  it('enables Grade a written test while the Written Quiz stays off', async () => {
+  it('offers PYQ Vault checking while the Written Quiz stays off', async () => {
     render(<SchoolAttendancePage email="manisha@lwspune.com" initialDate={THURSDAY} />)
-    expect(await screen.findByRole('button', { name: /grade a written test/i })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /add a written quiz/i })).toBeDisabled()
+    const add = await screen.findByRole('button', { name: '+ Add a test' })
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    expect(screen.getByRole('button', { name: /let pyq vault check it/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /i marked it myself/i })).not.toBeInTheDocument()
   })
 })

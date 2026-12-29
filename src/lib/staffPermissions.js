@@ -40,8 +40,8 @@ export const STAFF_PERMISSIONS = [
     badge: '📨 monthly reports',
   },
   {
-    // Shows the Exams page's upload controls (+ Add Exam, + Offline marks,
-    // Update Results / Tags, Edit marks) to the teacher. Never the WhatsApp
+    // Shows the Exams page's upload controls (+ Add a test with its office
+    // grid and Excel choices, Update Results / Tags, Edit marks) to the teacher. Never the WhatsApp
     // sends, delete, or scanning — those stay admin. Visibility only: the exam
     // tables' RLS is `authenticated`, same posture as the hostel switch.
     key: 'results',

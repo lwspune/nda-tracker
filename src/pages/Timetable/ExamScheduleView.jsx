@@ -118,7 +118,7 @@ export default function ExamScheduleView({ canEdit: staffCanEdit = false }) {
                 onClick={() => setAddModal(true)}
                 className="btn btn-primary text-[12px] px-3 py-1.5"
               >
-                + Add Exam
+                + Schedule an exam
               </button>
             )}
             <div className="ml-auto flex gap-2">
@@ -149,7 +149,7 @@ export default function ExamScheduleView({ canEdit: staffCanEdit = false }) {
               <div className="text-2xl mb-2 opacity-30">📅</div>
               <div className="text-[14px] font-bold mb-1">No exams scheduled</div>
               <div className="text-[12px] text-ink-3">
-                {canEdit ? 'Click "+ Add Exam" to schedule one.' : 'No exams have been scheduled yet.'}
+                {canEdit ? 'Tap "+ Schedule an exam" to add one.' : 'No exams have been scheduled yet.'}
               </div>
             </div>
           ) : (
