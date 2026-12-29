@@ -83,7 +83,7 @@ describe('TimetablePage — teacher with Edit timetable', () => {
   it('can add and edit exam-schedule entries but not send reminders', () => {
     renderAs('teacher', { canEdit: true })
     fireEvent.click(screen.getByRole('button', { name: 'Exam Schedule' }))
-    expect(screen.getByRole('button', { name: '+ Add Exam' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '+ Schedule an exam' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /remind/i })).not.toBeInTheDocument()
   })
 })
@@ -96,7 +96,7 @@ describe('TimetablePage — teacher without the permission', () => {
     fireEvent.click(screen.getByText('Maths'))
     expect(screen.queryByText('Edit Cell — Monday')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Exam Schedule' }))
-    expect(screen.queryByRole('button', { name: '+ Add Exam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '+ Schedule an exam' })).not.toBeInTheDocument()
   })
 })
 

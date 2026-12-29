@@ -68,7 +68,7 @@ export default function AddExamScheduleModal({ exam, onClose }) {
   }
 
   return (
-    <ModalShell title={exam ? 'Edit Exam' : 'Add Exam'} onClose={onClose}>
+    <ModalShell title={exam ? 'Edit scheduled exam' : 'Schedule an exam'} onClose={onClose}>
       <div className="space-y-4">
 
         {/* Branch */}
@@ -236,7 +236,7 @@ export default function AddExamScheduleModal({ exam, onClose }) {
 
         <div className="flex gap-2 pt-1">
           <button onClick={handleSave} className="btn btn-primary flex-1 py-2.5">
-            {exam ? 'Save' : 'Add Exam'}
+            {exam ? 'Save' : 'Schedule'}
           </button>
           <button onClick={onClose} className="btn border border-border px-4 py-2.5 text-ink-2">
             Cancel
