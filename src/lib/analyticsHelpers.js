@@ -26,12 +26,6 @@ export function examFormat(exam) {
   return exam?.questions?.length ? 'mcq' : 'written'
 }
 
-// Parent-facing label for the format. Used in the monthly report exam table and
-// the admin Exams page badge; keep the two rendering the same words.
-export function examFormatLabel(exam) {
-  return examFormat(exam) === 'mcq' ? 'MCQ' : 'Written'
-}
-
 export function stdDev(arr) {
   if (arr.length < 2) return 0
   const mean = arr.reduce((a, b) => a + b, 0) / arr.length

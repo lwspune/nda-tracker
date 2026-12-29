@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { examFormat, examFormatLabel, examMaxMarks } from '../analyticsHelpers'
+import { examFormat, examMaxMarks } from '../analyticsHelpers'
 
 // Every exam at LWS is conducted offline — Evalbee doesn't make one "online",
 // it machine-grades a paper MCQ sheet. The real split is whether per-question
@@ -27,13 +27,6 @@ describe('examFormat', () => {
     expect(examFormat({ questions: [], source: 'admin' })).toBe('written')
     expect(examFormat({ questions: [], source: 'teacher' })).toBe('written')
     expect(examFormat({ questions: [{ q: 1 }], source: 'teacher' })).toBe('mcq')
-  })
-})
-
-describe('examFormatLabel', () => {
-  it('renders the parent-facing labels', () => {
-    expect(examFormatLabel({ questions: [{ q: 1 }] })).toBe('MCQ')
-    expect(examFormatLabel({ questions: [] })).toBe('Written')
   })
 })
 
