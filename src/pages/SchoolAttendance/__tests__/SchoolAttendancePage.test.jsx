@@ -629,3 +629,22 @@ describe('SchoolAttendancePage — Written Quiz', () => {
     expect(await screen.findByRole('button', { name: /add a written quiz/i })).toBeDisabled()
   })
 })
+
+// A teacher linked to a subject the timetable never places (Geography, 12-29)
+// may still start a written test for it, for any batch. Written Quizzes keep
+// to timetabled batches: that change was not asked for.
+describe('SchoolAttendancePage — written test for an untimetabled subject', () => {
+  beforeEach(() => {
+    mockStore.timetableTeachers = [...TEACHERS, { id: 't3', name: 'Manisha Mam', email: 'manisha@lwspune.com' }]
+    mockStore.timetableMappings = [...MAPPINGS, { id: 'm-geo', label: 'Geography', subject: 'Geography', teacherId: 't3' }]
+    mockStore.syllabusBatches = ['12th_A', 'HSC 12']
+    mockStore.archivedBatches = []
+    mockStore.writtenTests = []
+  })
+
+  it('enables Grade a written test while the Written Quiz stays off', async () => {
+    render(<SchoolAttendancePage email="manisha@lwspune.com" initialDate={THURSDAY} />)
+    expect(await screen.findByRole('button', { name: /grade a written test/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /add a written quiz/i })).toBeDisabled()
+  })
+})
