@@ -73,6 +73,19 @@ describe('WrittenTestsCard', () => {
     expect(screen.getByText('Unit test 3')).toBeTruthy()
   })
 
+  // A new test starts from "+ Add a test" (2026-12-29), not from the card.
+  it('has no button of its own to start a test', () => {
+    mockStore.writtenTests = [test()]
+    render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[{ key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' }]} />)
+    expect(screen.queryByRole('button', { name: /grade a written test/i })).toBeNull()
+  })
+
+  it('shows nothing until the person has a test', () => {
+    mockStore.writtenTests = [test({ createdBy: 'o@x.in' })]
+    render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[{ key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' }]} />)
+    expect(screen.queryByTestId('written-tests')).toBeNull()
+  })
+
   it("shows a teacher a test assigned to them whatever the email's case", () => {
     mockStore.writtenTests = [test({ createdBy: 'T@X.in' })]
     render(<WrittenTestsCard mode="teacher" email="t@x.in" targets={[]} />)

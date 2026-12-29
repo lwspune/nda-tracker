@@ -13,6 +13,8 @@ import { sameEmail, teacherLabel } from '../../lib/writtenTests/assign'
 // sheets"), the teacher reviews each round as it comes back, and publishing
 // records the results; late sheets can be added and published again.
 // An admin sees each test's teacher and can move it to another (2026-12-29).
+// A new test starts from "+ Add a test" (pages/AddTest, 2026-12-29), so this
+// card lists tests and shows nothing until there is one.
 
 const TONE = { green: 'text-green-800', amber: 'text-amber-800', neutral: 'text-ink-3' }
 
@@ -23,7 +25,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
   const deleteWrittenTest = useStore(s => s.deleteWrittenTest)
   const publish = useStore(s => s.publishWrittenTest)
   const teachers = useStore(s => s.timetableTeachers)
-  const [uploadFor, setUploadFor] = useState(null)   // 'new' | the draft being continued
+  const [uploadFor, setUploadFor] = useState(null)   // the test being continued or added to
   const [reviewing, setReviewing] = useState(null)
   const [error, setError] = useState('')
   const [assigning, setAssigning] = useState(null)   // the test id whose teacher is being changed
@@ -44,17 +46,14 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
     setError(r.ok ? '' : r.error)
   }
 
+  if (mine.length === 0 && !uploadFor && !reviewing && !error && !notice) return null
+
   return (
     <div className={`card px-4 py-3 ${className}`} data-testid="written-tests">
       <div className="flex items-center gap-2">
         <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-ink">Written tests graded by PYQ Vault</h2>
-        <button type="button" className="btn btn-primary ml-auto min-h-[44px] px-3 text-[12.5px]" onClick={() => setUploadFor('new')} disabled={targets.length === 0}>
-          Grade a written test
-        </button>
       </div>
-      {mine.length === 0 ? (
-        <p className="mt-2 text-[12.5px] text-ink-3">Upload a test's paper and answer sheets, all at once or a few at a time. PYQ Vault grades them, you check the marks, and publishing records the results.</p>
-      ) : (
+      {mine.length > 0 && (
         <ul className="mt-2 flex flex-col divide-y divide-border">
           {mine.map(t => {
             const st = writtenTestStatus(t, { hasExam: examIds.has(`exam_${t.id}`) })
@@ -97,7 +96,7 @@ export default function WrittenTestsCard({ mode, email, targets, className = 'mt
       {error && <p role="alert" className="mt-2 text-[12.5px] text-red-800">{error}</p>}
       {notice && <p role="status" className="mt-2 text-[12.5px] text-green-800">{notice}</p>}
       {uploadFor && (
-        <UploadWrittenTestModal targets={targets} mode={mode} email={email} test={uploadFor === 'new' ? null : uploadFor}
+        <UploadWrittenTestModal targets={targets} mode={mode} email={email} test={uploadFor}
                                 onClose={() => { setUploadFor(null); loadWrittenTests?.() }} onSent={() => setUploadFor(null)} />
       )}
       {reviewing && <ReviewWrittenTestModal test={reviewing} mode={mode} email={email} onClose={() => setReviewing(null)} />}

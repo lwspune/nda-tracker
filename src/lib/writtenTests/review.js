@@ -5,7 +5,7 @@
 // them; a change needs a comment, which is PRIVATE (it comes back to PYQ Vault
 // to improve the grader and is never shown to a student), and may carry a note
 // for the student. Publishing records the totals as a written exam, the same
-// object `+ Offline marks` and Record-as-written-exam make. The exam row has
+// object the office grid ("I marked it myself" under + Add a test) makes. The exam row has
 // fixed columns (examSupabase.js), so the link back is written_tests.exam_id.
 import { buildOfflineStudentRows } from '../offlineRoster.js'
 import { writtenTestExamId } from './upload.js'

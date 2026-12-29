@@ -27,7 +27,10 @@ import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
 import WrittenTestsCard from './WrittenTests/WrittenTestsCard'
 import { visibleBatchOptions } from '../lib/batchVisibility'
 import { teacherWrittenTargets } from '../lib/writtenTests/targets'
-import { findTeacherByEmail } from '../lib/teacherDay'
+import { findTeacherByEmail, getTeacherSubjectBatches } from '../lib/teacherDay'
+import AddTest from './AddTest/AddTest'
+import { addTestChoices } from './AddTest/choices'
+import { istToday } from '../lib/fees/feesData'
 import { SUBJECTS } from '../lib/ndaFreq'
 
 // canUploadResults — staff holding "Upload exam
@@ -85,6 +88,17 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     if (isAdmin) return batches.flatMap(b => SUBJECTS.map(subject => ({ key: `${subject}|${b}`, subject, batchName: b })))
     return teacherWrittenTargets({ teacherId: writtenTeacher?.id, timetables, mappings: timetableMappings, batches })
   }, [isAdmin, writtenTeacher, timetables, timetableMappings, syllabusBatches, archivedBatches])
+  // A teacher's Written Quiz keeps to their timetabled classes, as on My Lectures.
+  const quizTargets = useMemo(
+    () => (writtenTeacher ? getTeacherSubjectBatches({ teacherId: writtenTeacher.id, timetables, mappings: timetableMappings }) : []),
+    [writtenTeacher, timetables, timetableMappings],
+  )
+  // "+ Add a test" (2026-12-29): one button for every way results come in.
+  const addChoices = addTestChoices({
+    canUpload,
+    canQuiz: quizTargets.length > 0,
+    canVault: (isAdmin || !!writtenTeacher) && writtenTargets.length > 0,
+  })
 
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [branchFilter, setBranchFilter]   = useState('all')
@@ -383,15 +397,17 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                 ))}
               </select>
             )}
-            {canUpload && (
-              <>
-                <button onClick={() => setOfflineModalOpen(true)} className="btn btn-secondary">
-                  + Offline marks
-                </button>
-                <button onClick={openUploadModal} className="btn btn-primary">
-                  + Add Exam
-                </button>
-              </>
+            {addChoices.length > 0 && (
+              <AddTest
+                choices={addChoices}
+                mode={isAdmin ? 'admin' : 'teacher'}
+                email={email}
+                date={istToday()}
+                quizTargets={quizTargets}
+                writtenTargets={writtenTargets}
+                onOffline={() => setOfflineModalOpen(true)}
+                onEvalbee={openUploadModal}
+              />
             )}
           </div>
         )}
@@ -751,7 +767,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
           onClose={() => setReuploadResultsExam(null)}
         />
       )}
-      {/* One grid, two entry points: "+ Offline marks" creates, "Edit marks"
+      {/* One grid, two entry points: "+ Add a test" creates, "Edit marks"
           re-opens an existing exam pre-filled. */}
       {(offlineModalOpen || editMarksExam) && (
         <OfflineExamModal
