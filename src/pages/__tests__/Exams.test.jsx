@@ -246,17 +246,17 @@ describe('Exams page — exam list filtering', () => {
 // ── X of Y count ─────────────────────────────────────────────────────────────
 
 describe('Exams page — filtered count display', () => {
-  it('shows total count "X exams" when no filter is active', () => {
+  it('shows total count "X tests" when no filter is active', () => {
     setExams([
       makeExam({ subject: 'Maths' }),
       makeExam({ subject: 'Physics' }),
     ])
     renderExams()
     // "2 exams" or "All 2 exams" should be visible somewhere in the header area
-    expect(screen.getByText(/2 exams/i)).toBeInTheDocument()
+    expect(screen.getByText(/2 tests/i)).toBeInTheDocument()
   })
 
-  it('shows "X of Y exams" when a subject filter is active', async () => {
+  it('shows "X of Y tests" when a subject filter is active', async () => {
     const user = userEvent.setup()
     setExams([
       makeExam({ subject: 'Maths' }),
@@ -265,7 +265,7 @@ describe('Exams page — filtered count display', () => {
     ])
     renderExams()
     await user.selectOptions(getSubjectSelect(), 'Maths')
-    expect(screen.getByText(/2 of 3 exams/i)).toBeInTheDocument()
+    expect(screen.getByText(/2 of 3 tests/i)).toBeInTheDocument()
   })
 
   it('count returns to total when filter reset to "All Subjects"', async () => {
@@ -276,9 +276,9 @@ describe('Exams page — filtered count display', () => {
     ])
     renderExams()
     await user.selectOptions(getSubjectSelect(), 'Maths')
-    expect(screen.getByText(/1 of 2 exams/i)).toBeInTheDocument()
+    expect(screen.getByText(/1 of 2 tests/i)).toBeInTheDocument()
     await user.selectOptions(getSubjectSelect(), 'all')
-    expect(screen.getByText(/2 exams/i)).toBeInTheDocument()
+    expect(screen.getByText(/2 tests/i)).toBeInTheDocument()
     expect(screen.queryByText(/of 2/i)).not.toBeInTheDocument()
   })
 })
@@ -894,13 +894,14 @@ describe('Exams page — attach question paper', () => {
   })
 })
 
-// ── Written tests graded by PYQ Vault — the card at the top ──────────────────
+// ── Written tests graded by PYQ Vault — in the one list (12-29) ─────────────
 //
-// An admin sees every test; a teacher sees the tests assigned to them (12-29).
+// They sit in the Exams list like any other test (no card of their own on
+// this page). An admin sees every test; a teacher sees the tests assigned to them.
 // A teacher may start one for a subject the timetable gives them, or, for a
 // subject they are linked to with no period anywhere, for any batch.
 
-describe('Exams page — written tests card', () => {
+describe('Exams page — written tests in the list', () => {
   const wt = over => ({
     id: 'wt_1', name: 'HSC Geog Prelims', date: '2026-12-20', subject: 'Geography', batch: 'HSC 12', maxMarks: 40,
     status: 'open', createdBy: 'akash@x.in', scheme: { questions: [], choices: [] }, paperFiles: [], rounds: [], ...over,
@@ -918,13 +919,78 @@ describe('Exams page — written tests card', () => {
   })
   afterEach(() => { for (const f of FIELDS) delete mockStore[f] })
 
-  it('shows a teacher only the tests assigned to them, without the Change control', () => {
+  const graded = [{ round: 1, status: 'graded', regradeReason: null, gradedAt: '2026-12-28T09:00:00Z' }]
+  const testCards = () => screen.queryAllByTestId('written-test-card')
+
+  it('shows a teacher only the tests assigned to them, in the list, without the Change control', () => {
     useMode.mockReturnValue('teacher')
     render(<ExamsPage email="Akash@x.in" />)
-    const card = screen.getByTestId('written-tests')
-    expect(within(card).getByText('HSC Geog Prelims')).toBeInTheDocument()
-    expect(within(card).queryByText('Physics unit test')).not.toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: /change the teacher/i })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    expect(testCards()).toHaveLength(1)
+    expect(within(testCards()[0]).getByText('HSC Geog Prelims')).toBeInTheDocument()
+    expect(screen.queryByText('Physics unit test')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /change the teacher/i })).not.toBeInTheDocument()
+  })
+
+  it('lists an admin every test beside the exams, the ones waiting on the school first', () => {
+    useMode.mockReturnValue('admin')
+    mockStore.writtenTests = [
+      wt({ rounds: graded }),
+      wt({ id: 'wt_2', name: 'Physics unit test', subject: 'Physics', createdBy: 'other@x.in', rounds: [{ round: 1, status: 'waiting', regradeReason: null, gradedAt: null }] }),
+    ]
+    setExams([makeExam({ id: 'e_new', name: 'Newest mock', date: '2026-12-27' })])
+    render(<ExamsPage email="boss@x.in" />)
+    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    const names = screen.getAllByTestId(/^(exam|written-test)-card$/).map(c => within(c).getByRole('heading', { level: 3 }).textContent)
+    expect(names[0]).toMatch(/HSC Geog Prelims/)
+    expect(names.join('|')).toMatch(/Newest mock.*\|.*Physics unit test/)
+    expect(within(testCards()[0]).getByText('Graded: review, then publish')).toBeInTheDocument()
+    expect(within(testCards()[0]).getByText('PYQ Vault check')).toBeInTheDocument()
+    expect(within(testCards()[0]).getByRole('button', { name: 'Review marks for HSC Geog Prelims' })).toBeInTheDocument()
+    expect(within(testCards()[0]).getByRole('button', { name: 'Change the teacher for HSC Geog Prelims' })).toBeInTheDocument()
+    expect(within(testCards()[1]).getByText('With PYQ Vault')).toBeInTheDocument()
+  })
+
+  it('filters to the tests that need the school, and to those with PYQ Vault', async () => {
+    const user = userEvent.setup()
+    useMode.mockReturnValue('admin')
+    mockStore.writtenTests = [
+      wt({ rounds: graded }),
+      wt({ id: 'wt_2', name: 'Physics unit test', subject: 'Physics', rounds: [{ round: 1, status: 'waiting', regradeReason: null, gradedAt: null }] }),
+    ]
+    setExams([makeExam({ name: 'Newest mock' })])
+    render(<ExamsPage email="boss@x.in" />)
+    await user.click(screen.getByRole('button', { name: /needs you · 1/i }))
+    expect(screen.getByText('HSC Geog Prelims')).toBeInTheDocument()
+    expect(screen.queryByText('Newest mock')).not.toBeInTheDocument()
+    expect(screen.queryByText('Physics unit test')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /with pyq vault · 1/i }))
+    expect(screen.getByText('Physics unit test')).toBeInTheDocument()
+    expect(screen.queryByText('HSC Geog Prelims')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^all$/i }))
+    expect(screen.getByText('Newest mock')).toBeInTheDocument()
+  })
+
+  it('shows a published test once, as its exam with the test status and buttons', () => {
+    useMode.mockReturnValue('admin')
+    mockStore.writtenTests = [wt({ status: 'approved', publishedAt: '2026-12-28T10:00:00Z', rounds: graded })]
+    setExams([makeExam({ id: 'exam_wt_1', name: 'HSC Geog Prelims', questions: [], maxMarks: 40 })])
+    render(<ExamsPage email="boss@x.in" />)
+    expect(testCards()).toHaveLength(0)
+    const card = screen.getByTestId('exam-card')
+    expect(within(card).getByText('Published: results recorded')).toBeInTheDocument()
+    expect(within(card).getByText('PYQ Vault check')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Review marks for HSC Geog Prelims' })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Add sheets to HSC Geog Prelims' })).toBeInTheDocument()
+  })
+
+  it('tags each exam with how it was marked', () => {
+    useMode.mockReturnValue('admin')
+    mockStore.writtenTests = []
+    setExams([makeExam({ id: 'e1', name: 'Typed one', questions: [], maxMarks: 25 }), makeExam({ id: 'e2', name: 'Quiz one', questions: [], maxMarks: 20, source: 'teacher' })])
+    render(<ExamsPage email="boss@x.in" />)
+    expect(screen.getByText('Typed marks')).toBeInTheDocument()
+    expect(screen.getByText('Written Quiz')).toBeInTheDocument()
   })
 
   it('lets a teacher whose subject has no period start a test through Add a test', async () => {
@@ -932,7 +998,7 @@ describe('Exams page — written tests card', () => {
     useMode.mockReturnValue('teacher')
     setExams([makeExam()])
     render(<ExamsPage email="akash@x.in" />)
-    expect(within(screen.getByTestId('written-tests')).queryByRole('button', { name: /grade a written test/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /grade a written test/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /add a test/i }))
     expect(screen.getByRole('button', { name: /let pyq vault check it/i })).toBeInTheDocument()
     // No timetabled class, so no Written Quiz; no results permission, so no Excel.
@@ -950,29 +1016,30 @@ describe('Exams page — written tests card', () => {
     expect(screen.getByRole('button', { name: /i marked it myself/i })).toHaveTextContent(/written quiz/i)
   })
 
-  it('shows no card and no Add a test to staff in teacher mode with no teacher record', () => {
+  it('shows no written test and no Add a test to staff in teacher mode with no teacher record', () => {
     useMode.mockReturnValue('teacher')
     setExams([makeExam()])
     render(<ExamsPage email="office@x.in" />)
-    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    expect(testCards()).toHaveLength(0)
     expect(screen.queryByRole('button', { name: /add a test/i })).not.toBeInTheDocument()
   })
 
-  it('hides the card from a teacher with no tests of their own', () => {
+  it('shows a teacher with no tests of their own none, and no status chips', () => {
     useMode.mockReturnValue('teacher')
     mockStore.timetableTeachers = [{ id: 't1', name: 'Akash Rathod Sir', email: 'akash@x.in' }, { id: 't9', name: 'New Sir', email: 'new@x.in' }]
     mockStore.timetableMappings = [{ id: 'm-geo', subject: 'Geography', teacherId: 't9' }]
     setExams([makeExam()])
     render(<ExamsPage email="new@x.in" />)
-    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+    expect(testCards()).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /needs you/i })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /add a test/i })).toBeInTheDocument()
   })
 
-  it('still shows an admin every test', () => {
+  it('shows written tests even before the first exam, with Add a test', () => {
     useMode.mockReturnValue('admin')
+    setExams([])
     render(<ExamsPage email="boss@x.in" />)
-    const card = screen.getByTestId('written-tests')
-    expect(within(card).getByText('HSC Geog Prelims')).toBeInTheDocument()
-    expect(within(card).getByText('Physics unit test')).toBeInTheDocument()
+    expect(testCards()).toHaveLength(2)
+    expect(screen.getByRole('button', { name: /add a test/i })).toBeInTheDocument()
   })
 })

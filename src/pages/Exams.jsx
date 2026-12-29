@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import useStore from '../store/useStore'
 import { supabase } from '../lib/supabase'
 import { PageHeader, EmptyState, Card, Badge } from '../components/ui'
-import { getBatchOptions, getExamsForBatch, examMaxMarks, examFormat, examFormatLabel } from '../lib/analytics'
+import { getBatchOptions, getExamsForBatch, examMaxMarks, examFormat } from '../lib/analytics'
+import { examOriginLabel } from '../lib/examOrigin'
 import { useMode } from '../context/ModeContext'
 import ReuploadTagsModal    from '../components/upload/ReuploadTagsModal'
 import RefreshFromBankModal from '../components/upload/RefreshFromBankModal'
@@ -24,7 +25,11 @@ import ExportMenu from './Exams/ExportMenu'
 import { isStaleChunkError, STALE_CHUNK_MESSAGE } from '../lib/chunkError'
 import { parseFailedNames } from '../lib/sendLog'
 import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
-import WrittenTestsCard from './WrittenTests/WrittenTestsCard'
+import WrittenTestRow, { WrittenTestStatusChip } from './WrittenTests/WrittenTestRow'
+import WrittenTestActions from './WrittenTests/WrittenTestActions'
+import { writtenTestStatus } from './WrittenTests/statusLabel'
+import { buildTestList } from '../lib/writtenTests/testList'
+import { sameEmail } from '../lib/writtenTests/assign'
 import { visibleBatchOptions } from '../lib/batchVisibility'
 import { teacherWrittenTargets } from '../lib/writtenTests/targets'
 import { findTeacherByEmail, getTeacherSubjectBatches } from '../lib/teacherDay'
@@ -93,6 +98,18 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     () => (writtenTeacher ? getTeacherSubjectBatches({ teacherId: writtenTeacher.id, timetables, mappings: timetableMappings }) : []),
     [writtenTeacher, timetables, timetableMappings],
   )
+  // Written tests PYQ Vault checks sit in the one list below (2026-12-29): an
+  // admin sees every test, a teacher the tests assigned to them, an office
+  // login in teacher mode none.
+  const writtenTests     = useStore(s => s.writtenTests)
+  const loadWrittenTests = useStore(s => s.loadWrittenTests)
+  const showsWrittenTests = isAdmin || !!writtenTeacher
+  useEffect(() => { if (showsWrittenTests) loadWrittenTests?.() }, [showsWrittenTests, loadWrittenTests])
+  const myTests = useMemo(() => {
+    if (!showsWrittenTests) return []
+    const all = writtenTests ?? []
+    return isAdmin ? all : all.filter(t => sameEmail(t.createdBy, email))
+  }, [showsWrittenTests, isAdmin, writtenTests, email])
   // "+ Add a test" (2026-12-29): one button for every way results come in.
   const addChoices = addTestChoices({
     canUpload,
@@ -104,6 +121,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
   const [branchFilter, setBranchFilter]   = useState('all')
   const [batchFilter, setBatchFilter]     = useState('all')
   const [sortBy, setSortBy]               = useState('date-desc')
+  const [stageFilter, setStageFilter]     = useState('all')   // 'all' | 'needs' | 'vault'
   const [page, setPage]                   = useState(0)
 
   const PAGE_SIZE = 10
@@ -300,7 +318,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     }
   }
 
-  const availableSubjects = [...new Set(exams.map(e => e.subject || 'Maths'))].sort()
+  const availableSubjects = [...new Set([...exams.map(e => e.subject || 'Maths'), ...myTests.map(t => t.subject).filter(Boolean)])].sort()
 
   const subjectFiltered = subjectFilter === 'all'
     ? exams
@@ -318,15 +336,27 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     ? branchFiltered
     : getExamsForBatch(branchFiltered, studentProfiles, batchFilter)
 
-  const sortedExams = [...filteredExams].sort((a, b) => {
-    if (sortBy === 'date-desc') return b.date.localeCompare(a.date)
-    if (sortBy === 'date-asc')  return a.date.localeCompare(b.date)
+  // A written test follows the same subject, branch and batch filters. It has
+  // one batch, so the batch filter matches on it directly.
+  const filteredTests = myTests.filter(t =>
+    (subjectFilter === 'all' || t.subject === subjectFilter)
+    && (branchFilter === 'all' || t.branch === branchFilter)
+    && (batchFilter === 'all' || t.batch === batchFilter))
+
+  const compareItems = (a, b) => {
+    if (sortBy === 'date-desc') return String(b.date).localeCompare(String(a.date))
+    if (sortBy === 'date-asc')  return String(a.date).localeCompare(String(b.date))
     if (sortBy === 'subject')   return (a.subject || 'Maths').localeCompare(b.subject || 'Maths')
     return 0
-  })
+  }
+  const allItems = buildTestList({ exams: filteredExams, tests: filteredTests, compare: compareItems })
+  const { items: listItems, counts: stageCounts } = stageFilter === 'all'
+    ? allItems
+    : buildTestList({ exams: filteredExams, tests: filteredTests, compare: compareItems, filter: stageFilter })
+  const showStageChips = stageCounts.needs + stageCounts.vault > 0 || stageFilter !== 'all'
 
-  const totalPages  = Math.ceil(sortedExams.length / PAGE_SIZE)
-  const visibleExams = sortedExams.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const totalPages   = Math.ceil(listItems.length / PAGE_SIZE)
+  const visibleItems = listItems.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
 
   function goToPage(p) {
     setPage(p)
@@ -334,17 +364,19 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     setIntegrityExamId(null)
   }
 
+  const totalTests = buildTestList({ exams, tests: myTests }).items.length
   const isFiltered = subjectFilter !== 'all' || branchFilter !== 'all' || batchFilter !== 'all'
   const countLabel = isFiltered
-    ? `${filteredExams.length} of ${exams.length} exams`
-    : `${exams.length} exams`
+    ? `${allItems.items.length} of ${totalTests} tests`
+    : `${totalTests} tests`
+  const hasAnything = exams.length > 0 || myTests.length > 0
 
   return (
     <div>
       <PageHeader
         title="Exams"
         sub={countLabel}
-        actions={exams.length > 0 && (
+        actions={hasAnything && (
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Sort exams"
@@ -413,8 +445,26 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
         )}
       />
 
-      {(isAdmin || writtenTeacher) && (
-        <WrittenTestsCard mode={isAdmin ? 'admin' : 'teacher'} email={email} targets={writtenTargets} className="mb-4" />
+      {showStageChips && (
+        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Show tests">
+          {[
+            ['all', 'All'],
+            ['needs', `Needs you · ${stageCounts.needs}`],
+            ['vault', `With PYQ Vault · ${stageCounts.vault}`],
+          ].map(([key, label]) => {
+            const on = stageFilter === key
+            const tone = on ? 'bg-ink text-white border-ink'
+              : key === 'needs' && stageCounts.needs > 0 ? 'bg-amber-50 text-amber-800 border-amber-300'
+              : 'bg-surface text-ink-2 border-border'
+            return (
+              <button key={key} type="button" aria-pressed={on}
+                      onClick={() => { setStageFilter(key); setPage(0) }}
+                      className={`min-h-[36px] rounded-full border px-3 text-[12px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${tone}`}>
+                {label}
+              </button>
+            )
+          })}
+        </div>
       )}
 
       {/* A download that silently does nothing is indistinguishable from a slow
@@ -425,11 +475,19 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
         </div>
       )}
 
-      {exams.length === 0 ? (
+      {!hasAnything ? (
         <EmptyState icon="📝" title="No exams yet" sub="Upload your first results Excel to get started" />
       ) : (
         <div className="flex flex-col gap-3">
-          {visibleExams.map(exam => {
+          {visibleItems.length === 0 && (
+            <p className="text-[13px] text-ink-3 px-1 py-4">No tests here.</p>
+          )}
+          {visibleItems.map(item => {
+            if (!item.exam) {
+              return <WrittenTestRow key={item.key} test={item.test} mode={isAdmin ? 'admin' : 'teacher'} email={email}
+                                     targets={writtenTargets} authorName={examAuthorName} />
+            }
+            const exam = item.exam
             const maxMarks = examMaxMarks(exam)
             const scores   = exam.students.map(st => st.totalMarks)
             const avgScore = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0
@@ -444,19 +502,19 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
             const isMcq = examFormat(exam) === 'mcq'
 
             return (
-              <Card key={exam.id} data-testid="exam-card" className="!p-0 overflow-hidden hover:border-accent/40 transition-colors">
+              <Card key={exam.id} data-testid="exam-card"
+                    className={`!p-0 overflow-hidden hover:border-accent/40 transition-colors ${item.stage === 'needs' ? 'border-l-4 !border-l-amber-400' : ''}`}>
                 {/* ── Main exam row ── */}
                 <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4 px-4 py-3">
                   <div className="flex-1 min-w-0 xl:min-w-[240px]">
-                    <div className="font-bold text-[14px] text-ink truncate flex items-center gap-2">
+                    <h3 className="font-bold text-[14px] text-ink truncate flex items-center gap-2">
                       {exam.name}
-                      {/* Was labelled "Offline", which every exam here is —
-                          Evalbee grades a paper MCQ sheet. The real split is
-                          per-question data vs a hand-graded total. */}
+                      {/* How it was marked (2026-12-29; was MCQ / Written, the
+                          words the parent report still uses). */}
                       <span className="text-[9px] font-bold uppercase tracking-wide bg-surface-2 text-ink-3 border border-border rounded-full px-2 py-0.5">
-                        {examFormatLabel(exam)}
+                        {examOriginLabel(exam)}
                       </span>
-                    </div>
+                    </h3>
                     <div className="flex items-center flex-wrap gap-3 mt-1 text-[11px] font-mono text-ink-3">
                       <span>{exam.date}</span>
                       {/* Review-after, not approve-before: teachers create their
@@ -481,6 +539,10 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                       )}
                       {exam.batch && <><span>·</span><span className="text-accent">{exam.batch}</span></>}
                     </div>
+                    {/* A written test PYQ Vault checked: where it stands now. */}
+                    {item.test && (
+                      <div className="mt-1.5 flex"><WrittenTestStatusChip status={writtenTestStatus(item.test, { hasExam: true })} /></div>
+                    )}
                     {/* Question paper attached for PYQ Vault to read. */}
                     {isAdmin && (() => {
                       const st = paperStatus(examPaperRequests?.[exam.id])
@@ -704,6 +766,14 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                     )}
                   </div>
                 </div>
+
+                {/* ── The written test's own buttons (Review marks, Add sheets) ── */}
+                {item.test && (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+                    <WrittenTestActions test={item.test} mode={isAdmin ? 'admin' : 'teacher'} email={email}
+                                        targets={writtenTargets} hasExam />
+                  </div>
+                )}
 
                 {/* ── Insights panel ── */}
                 {isExpanded && <ExamInsightsPanel exam={exam} studentProfiles={studentProfiles} />}
