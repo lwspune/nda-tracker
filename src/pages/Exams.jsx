@@ -26,6 +26,8 @@ import { parseFailedNames } from '../lib/sendLog'
 import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
 import WrittenTestsCard from './WrittenTests/WrittenTestsCard'
 import { visibleBatchOptions } from '../lib/batchVisibility'
+import { teacherWrittenTargets } from '../lib/writtenTests/targets'
+import { findTeacherByEmail } from '../lib/teacherDay'
 import { SUBJECTS } from '../lib/ndaFreq'
 
 // canUploadResults — staff holding "Upload exam
@@ -68,10 +70,21 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
   const canUpload = isAdmin || (mode === 'teacher' && canUploadResults)
   const syllabusBatches = useStore(s => s.syllabusBatches)
   const archivedBatches = useStore(s => s.archivedBatches)
-  // An admin may grade a written test for any subject and batch.
-  const writtenTargets = useMemo(() => (isAdmin
-    ? visibleBatchOptions(syllabusBatches || [], archivedBatches || []).flatMap(b => SUBJECTS.map(subject => ({ key: `${subject}|${b}`, subject, batchName: b })))
-    : []), [isAdmin, syllabusBatches, archivedBatches])
+  const timetables        = useStore(s => s.timetables)
+  const timetableMappings = useStore(s => s.timetableMappings)
+  // A teacher sees the written tests assigned to them; staff in teacher mode
+  // with no teacher record (an office login) get no card.
+  const writtenTeacher = useMemo(
+    () => (isAdmin ? null : findTeacherByEmail(timetableTeachers, email)),
+    [isAdmin, timetableTeachers, email],
+  )
+  // An admin may grade a written test for any subject and batch; a teacher for
+  // their timetabled pairs, or any batch of a linked subject with no period.
+  const writtenTargets = useMemo(() => {
+    const batches = visibleBatchOptions(syllabusBatches || [], archivedBatches || [])
+    if (isAdmin) return batches.flatMap(b => SUBJECTS.map(subject => ({ key: `${subject}|${b}`, subject, batchName: b })))
+    return teacherWrittenTargets({ teacherId: writtenTeacher?.id, timetables, mappings: timetableMappings, batches })
+  }, [isAdmin, writtenTeacher, timetables, timetableMappings, syllabusBatches, archivedBatches])
 
   const [subjectFilter, setSubjectFilter] = useState('all')
   const [branchFilter, setBranchFilter]   = useState('all')
@@ -384,7 +397,9 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
         )}
       />
 
-      {isAdmin && <WrittenTestsCard mode="admin" email={email} targets={writtenTargets} className="mb-4" />}
+      {(isAdmin || writtenTeacher) && (
+        <WrittenTestsCard mode={isAdmin ? 'admin' : 'teacher'} email={email} targets={writtenTargets} className="mb-4" />
+      )}
 
       {/* A download that silently does nothing is indistinguishable from a slow
           one, so a failed build says so rather than just resetting the label. */}

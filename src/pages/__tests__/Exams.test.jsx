@@ -2,7 +2,7 @@
 
 import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 // ── Mock store ────────────────────────────────────────────────────────────────
 
@@ -877,5 +877,59 @@ describe('Exams page — attach question paper', () => {
     expect(screen.getByText(/Tags added from the paper/)).toBeInTheDocument()
     expect(screen.getByText(/1 answer differs? from the results key: Q3 \(key A, PYQ Vault B\)/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /attach paper|replace paper/i })).toBeNull()
+  })
+})
+
+// ── Written tests graded by PYQ Vault — the card at the top ──────────────────
+//
+// An admin sees every test; a teacher sees the tests assigned to them (12-29).
+// A teacher may start one for a subject the timetable gives them, or, for a
+// subject they are linked to with no period anywhere, for any batch.
+
+describe('Exams page — written tests card', () => {
+  const wt = over => ({
+    id: 'wt_1', name: 'HSC Geog Prelims', date: '2026-12-20', subject: 'Geography', batch: 'HSC 12', maxMarks: 40,
+    status: 'open', createdBy: 'akash@x.in', scheme: { questions: [], choices: [] }, paperFiles: [], rounds: [], ...over,
+  })
+  const FIELDS = ['writtenTests', 'timetableTeachers', 'timetables', 'timetableMappings', 'syllabusBatches', 'archivedBatches']
+  beforeEach(() => {
+    Object.assign(mockStore, {
+      writtenTests: [wt(), wt({ id: 'wt_2', name: 'Physics unit test', subject: 'Physics', createdBy: 'other@x.in' })],
+      timetableTeachers: [{ id: 't1', name: 'Akash Rathod Sir', email: 'akash@x.in' }],
+      timetables: [{ batchName: 'NDA A', grid: { Mon: { p1: { type: 'class', mappingId: 'm-phy' } } } }],
+      timetableMappings: [{ id: 'm-geo', subject: 'Geography', teacherId: 't1' }],
+      syllabusBatches: ['HSC 12', 'NDA A'],
+      archivedBatches: [],
+    })
+  })
+  afterEach(() => { for (const f of FIELDS) delete mockStore[f] })
+
+  it('shows a teacher only the tests assigned to them, without the Change control', () => {
+    useMode.mockReturnValue('teacher')
+    render(<ExamsPage email="Akash@x.in" />)
+    const card = screen.getByTestId('written-tests')
+    expect(within(card).getByText('HSC Geog Prelims')).toBeInTheDocument()
+    expect(within(card).queryByText('Physics unit test')).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /change the teacher/i })).not.toBeInTheDocument()
+  })
+
+  it('lets a teacher whose subject has no period start a test', () => {
+    useMode.mockReturnValue('teacher')
+    render(<ExamsPage email="akash@x.in" />)
+    expect(screen.getByRole('button', { name: /grade a written test/i })).toBeEnabled()
+  })
+
+  it('shows no card to staff in teacher mode with no teacher record', () => {
+    useMode.mockReturnValue('teacher')
+    render(<ExamsPage email="office@x.in" />)
+    expect(screen.queryByTestId('written-tests')).not.toBeInTheDocument()
+  })
+
+  it('still shows an admin every test', () => {
+    useMode.mockReturnValue('admin')
+    render(<ExamsPage email="boss@x.in" />)
+    const card = screen.getByTestId('written-tests')
+    expect(within(card).getByText('HSC Geog Prelims')).toBeInTheDocument()
+    expect(within(card).getByText('Physics unit test')).toBeInTheDocument()
   })
 })
