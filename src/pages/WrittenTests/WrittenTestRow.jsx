@@ -25,7 +25,7 @@ export default function WrittenTestRow({ test: t, mode, email, targets, authorNa
   return (
     <Card data-testid="written-test-card"
           className={`!p-0 overflow-hidden ${st.stage === 'needs' ? 'border-l-4 !border-l-amber-400' : ''}`}>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <div className="flex flex-col xl:flex-row xl:flex-wrap xl:items-center gap-3 px-4 py-3">
         <div className="flex-1 min-w-0 xl:min-w-[240px] flex flex-col">
           <h3 className="font-bold text-[14px] text-ink flex flex-wrap items-center gap-2">
             {t.name}
