@@ -115,3 +115,27 @@ describe('written test assign migration', () => {
     expect(sql).toContain("lower(btrim(coalesce(p_email, '')))")
   })
 })
+
+// 2026-12-29: full-mark questions the teacher never opened are saved on
+// publish as 'unchecked', the same rule as isFullMarks.
+describe('written test unchecked migration', () => {
+  const f = readdirSync(dir).find(x => x.endsWith('_written_test_unchecked.sql'))
+  const sql = (f ? readFileSync(join(dir, f), 'utf8') : '').replace(/\s+/g, ' ')
+  const fullMarks = "g.ai_outcome = 'scored' AND g.ai_awarded = g.max_marks AND g.check_this IS NULL"
+
+  it('exists, with its behaviour check', () => {
+    expect(f).toBeTruthy()
+    expect(readdirSync(join(process.cwd(), 'supabase', 'tests'))).toContain('written_test_unchecked.sql')
+  })
+
+  it('allows unchecked only on a full-marks question PYQ Vault was sure about', () => {
+    expect(sql).toContain("decision IN ('accepted', 'edited', 'unchecked')")
+    expect(sql).toContain("decision IS DISTINCT FROM 'unchecked' OR (ai_outcome = 'scored' AND ai_awarded = max_marks AND check_this IS NULL AND outcome = 'scored' AND awarded = ai_awarded AND teacher_comment IS NULL)")
+  })
+
+  it('publish skips those questions in its review check, then saves them unchecked', () => {
+    expect(sql).toContain(`g.decision IS NULL AND NOT (${fullMarks})`)
+    expect(sql).toContain("SET decision = 'unchecked', decided_at = now()")
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_publish(text, jsonb) FROM public, anon')
+  })
+})

@@ -51,6 +51,16 @@ describe('missingMarkedPages', () => {
 })
 
 describe('feedbackEntries', () => {
+  it('does not count full marks nobody opened as reviewed', () => {
+    const t = { ...test, status: 'approved', approved_at: '2026-12-28T00:00:00Z', approved_by: 't@x', scheme: { questions: [] } }
+    const grades = [
+      { test_id: 'wt_1', lws_id: 'A', label: '1', max_marks: 2, ai_outcome: 'scored', ai_awarded: 2, outcome: 'scored', awarded: 2, decision: 'unchecked', check_this: null, teacher_comment: null },
+      { test_id: 'wt_1', lws_id: 'A', label: '2', max_marks: 2, ai_outcome: 'scored', ai_awarded: 2, outcome: 'scored', awarded: 2, decision: 'accepted', check_this: null, teacher_comment: null },
+    ]
+    const [f] = feedbackEntries([t], [], grades)
+    expect(f).toMatchObject({ reviewed: 1, notChecked: 1 })
+  })
+
   it('sends every change with its private comment, flagged answers that were accepted, and typed totals', () => {
     const t = { ...test, status: 'approved', approved_at: '2026-12-28T00:00:00Z', approved_by: 't@x', scheme: { questions: [] } }
     const grades = [

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { countedGrades, sheetTotal, checkDecision, sheetReview, planPublish, buildWrittenTestExam } from '../review'
+import { countedGrades, sheetTotal, checkDecision, sheetReview, planPublish, buildWrittenTestExam, isFullMarks, splitForReview } from '../review'
 
 const choices = [{ numbers: ['2', '3'], attempt: 1 }]
 const g = (label, maxMarks, outcome, awarded, extra = {}) =>
@@ -94,5 +94,37 @@ describe('sheetReview and planPublish', () => {
   it('builds the written exam the Exams page already shows', () => {
     const exam = buildWrittenTestExam(test, [{ name: 'Asha', totalMarks: 3.5 }], { mode: 'teacher', email: 't@x', createdBy: 't@x', now: new Date('2026-12-27T00:00:00Z') })
     expect(exam).toMatchObject({ id: 'exam_wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', questions: [], maxMarks: 5, source: 'teacher', createdBy: 't@x' })
+  })
+})
+
+describe('full marks fold away (2026-12-29)', () => {
+  const test = { id: 'wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 11, scheme: { choices: [] } }
+  const sheet = { lwsId: 'A', name: 'Asha', absent: false, graded: true, round: 1, publishedAt: null, files: [{}] }
+  const rows = [
+    g('1', 2, 'scored', 2),                                  // full marks: folds
+    g('2', 3, 'scored', 1.5),                                // below full: to review
+    g('3', 2, 'scored', 2, { checkThis: 'Faint ink' }),      // full but PYQ Vault unsure: to review
+    g('4', 4, 'not_attempted', null),                        // not attempted: to review
+    g('5', 3, 'scored', 3, { decision: 'accepted' }),        // full, opened and accepted
+  ]
+
+  it('a full-marks question PYQ Vault was sure about is the only kind that folds', () => {
+    expect(rows.map(isFullMarks)).toEqual([true, false, false, false, true])
+    const { review, fullMarks } = splitForReview(rows)
+    expect(review.map(r => r.label)).toEqual(['2', '3', '4'])
+    expect(fullMarks.map(r => r.label)).toEqual(['1', '5'])
+  })
+
+  it('an unopened full-marks question is not left to review', () => {
+    expect(sheetReview(sheet, rows, { 1: 'graded' }).left).toBe(3)
+    const decided = rows.map(r => (isFullMarks(r) ? r : { ...r, decision: 'accepted' }))
+    expect(sheetReview(sheet, decided, { 1: 'graded' }).state).toBe('done')
+  })
+
+  it('publishing counts the full-marks questions nobody opened', () => {
+    const decided = rows.map(r => (isFullMarks(r) ? r : { ...r, decision: 'accepted' }))
+    const plan = planPublish(test, [sheet, { ...sheet, lwsId: 'B', name: 'Bilal' }], { A: decided, B: decided }, { 1: 'graded' })
+    expect(plan.blockers).toEqual([])
+    expect(plan.unchecked).toBe(2)
   })
 })

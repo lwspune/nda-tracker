@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Alert, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
-import { sheetReview, planPublish, countedGrades } from '../../lib/writtenTests/review'
+import { sheetReview, planPublish, countedGrades, splitForReview } from '../../lib/writtenTests/review'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { markedPageOverlays } from '../../lib/writtenTests/pages'
 import { MarkedPages } from '../Homework/MarkedPaperReport'
@@ -27,6 +27,11 @@ import { answerStrips, stripImages } from '../../lib/writtenTests/answerStrips'
 //
 // Each question shows the student's answer cut from the marked page, found by
 // where PYQ Vault put that question's marks (answerStrips.js, 2026-12-28).
+//
+// Full marks fold away (2026-12-29): only questions below full marks, unanswered
+// ones and full-mark ones PYQ Vault was unsure about are listed; the rest sit
+// under one folded line, each openable. Unopened ones are saved on publish as
+// not checked by the teacher (review.js isFullMarks).
 
 const STATE_TEXT = {
   absent: 'Absent', no_sheet: 'No sheet', not_sent: 'Not sent yet', with_vault: 'With PYQ Vault', needs_total: 'Needs a total',
@@ -72,6 +77,9 @@ function Question({ row, strips, onDecide }) {
         <span className="font-semibold">Q.{row.label}</span>
         <span className="text-ink-3">PYQ Vault: {row.aiOutcome === 'scored' ? `${ai} / ${row.maxMarks}` : `not attempted / ${row.maxMarks}`}</span>
         {row.decision && <span className="ml-auto text-[11.5px] font-semibold text-green-800">{row.decision === 'edited' ? 'Changed' : 'Accepted'}</span>}
+        {!row.decision && row.checkThis && row.aiOutcome === 'scored' && Number(row.aiAwarded) === Number(row.maxMarks) && (
+          <span className="ml-auto text-[11.5px] font-semibold text-amber-800">Full marks · check</span>
+        )}
       </div>
       <AnswerStrip strips={strips} label={row.label} />
       {row.earned && <div className="text-green-800"><span aria-hidden="true">✓ </span><span className="sr-only">Earned: </span>{row.earned}</div>}
@@ -126,6 +134,38 @@ function TypedTotal({ test, sheet, onSave }) {
   )
 }
 
+function FullMarksFold({ rows, renderQuestion }) {
+  const [open, setOpen] = useState(false)
+  const [checking, setChecking] = useState(() => new Set())
+  const n = rows.length
+  return (
+    <div className="flex flex-col rounded-lg border border-border">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+              className="flex items-center gap-2 px-3 min-h-[48px] text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+        <span className="font-semibold text-green-800"><span aria-hidden="true">✓ </span>{n} {n === 1 ? 'question' : 'questions'} got full marks</span>
+        <span className="ml-auto font-semibold text-accent">{open ? 'Hide' : 'Show'} <span aria-hidden="true">{open ? '▴' : '▾'}</span></span>
+      </button>
+      {!open && <p className="px-3 pb-2 text-ink-3">They keep PYQ Vault&rsquo;s marks when you publish. Open any one to check it.</p>}
+      {open && (
+        <ul className="flex flex-col divide-y divide-border border-t border-border">
+          {rows.map(row => (checking.has(row.label) ? renderQuestion(row) : (
+            <li key={row.label} className="px-3 py-1 flex items-center gap-2">
+              <span className="font-semibold">Q.{row.label}</span>
+              <span className="text-ink-3">{row.awarded ?? row.aiAwarded} / {row.maxMarks}</span>
+              {row.decision && <span className="text-[11.5px] font-semibold text-green-800">{row.decision === 'edited' ? 'Changed' : 'Accepted'}</span>}
+              <button type="button" aria-label={`Check Q.${row.label}`} aria-expanded="false"
+                      onClick={() => setChecking(c => new Set(c).add(row.label))}
+                      className="ml-auto min-h-[40px] px-2 font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+                Check <span aria-hidden="true">▾</span>
+              </button>
+            </li>
+          )))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const detail = useStore(s => s.writtenTestDetail[test.id])
   const load = useStore(s => s.loadWrittenTestDetail)
@@ -162,6 +202,14 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const currentPublished = current ? stateOf(current) === 'published' : false
   const counted = current ? countedGrades(detail?.grades?.[current.lwsId] ?? [], test.scheme?.choices ?? []) : []
   const sheetMarks = current ? detail?.marks?.[current.lwsId] ?? [] : []
+  const split = splitForReview(counted)
+  const stripsFor = row => (current?.pagesDeletedAt ? null : stripImages({
+    testId: test.id, lwsId: current.lwsId, urls: detail.pageUrls, counted, marks: sheetMarks,
+    strips: answerStrips(sheetMarks, row.label),
+  }))
+  const questionFor = row => (
+    <Question key={`${current.lwsId}-${row.label}`} row={row} strips={stripsFor(row)} onDecide={(r, d) => decideQuestion(test.id, r, d)} />
+  )
   const classChapters = useMemo(() => classChapterStrength(
     sheets.filter(s => s.graded && !s.absent).map(s => detail?.grades?.[s.lwsId] ?? []), test.scheme,
   ), [sheets, detail, test.scheme])
@@ -194,6 +242,11 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
         {again ? 'Publish again' : 'Publish results'} for {plan.students.length} {plan.students.length === 1 ? 'student' : 'students'}? Students see their reports and the marks are recorded.
       </p>
       {plan.absent.length > 0 && <p className="text-[13px] text-amber-800">Recorded absent (no sheet): {plan.absent.join(', ')}.</p>}
+      {plan.unchecked > 0 && (
+        <p className="text-[13px] text-ink-3">
+          {plan.unchecked === 1 ? '1 full-mark question you did not check keeps' : `${plan.unchecked} full-mark questions you did not check keep`} PYQ Vault&rsquo;s marks, saved as not checked by you.
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
         <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={doPublish} disabled={busy}>
@@ -253,17 +306,24 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
           {current?.graded && (
             <>
               <ChapterStrength chapters={chapterStrength(detail.grades[current.lwsId] ?? [], test.scheme)} />
-              <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
-                {counted.map(row => {
-                  const strips = current.pagesDeletedAt ? null : stripImages({
-                    testId: test.id, lwsId: current.lwsId, urls: detail.pageUrls, counted, marks: sheetMarks,
-                    strips: answerStrips(sheetMarks, row.label),
-                  })
-                  return currentPublished
-                    ? <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} strips={strips} />
-                    : <Question key={`${current.lwsId}-${row.label}`} row={row} strips={strips} onDecide={(r, d) => decideQuestion(test.id, r, d)} />
-                })}
-              </ul>
+              {currentPublished ? (
+                <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+                  {counted.map(row => <PublishedQuestion key={`${current.lwsId}-${row.label}`} row={row} strips={stripsFor(row)} />)}
+                </ul>
+              ) : (
+                <>
+                  <h3 className="font-semibold text-[13px]">To review · {split.review.length} {split.review.length === 1 ? 'question' : 'questions'}</h3>
+                  {split.review.length > 0 && (
+                    <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+                      {split.review.map(questionFor)}
+                    </ul>
+                  )}
+                  {split.review.every(r => r.decision) && (
+                    <p className="font-semibold text-green-800">{split.review.length ? 'Nothing left to review.' : 'Nothing below full marks.'}</p>
+                  )}
+                  {split.fullMarks.length > 0 && <FullMarksFold key={current.lwsId} rows={split.fullMarks} renderQuestion={questionFor} />}
+                </>
+              )}
               {(detail.grades[current.lwsId] ?? []).filter(r => r.outcome === 'not_counted').map(r => (
                 <p key={r.label} className="text-ink-3">Q.{r.label} not counted: {r.missing}</p>
               ))}

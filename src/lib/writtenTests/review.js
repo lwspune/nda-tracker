@@ -65,6 +65,25 @@ export function checkDecision({ row, awarded, comment, note }) {
   return { ok: true, decision, outcome, awarded: outcome === 'scored' ? awarded : null, comment: c || null, note: n || null }
 }
 
+// Full marks fold away (2026-12-29): a question PYQ Vault gave full marks and
+// was not unsure about is not put in front of the teacher. Left unopened, it
+// is saved on publish as decision 'unchecked' (PYQ Vault's marks, not checked
+// by the teacher), so it never counts as the teacher agreeing. The database
+// test is the same (written_test_publish, 20261229120000).
+export function isFullMarks(row) {
+  return row.aiOutcome === 'scored' && Number(row.aiAwarded) === Number(row.maxMarks) && !row.checkThis
+}
+
+// rows: counted grade rows in paper order → { review, fullMarks }.
+export function splitForReview(rows) {
+  const review = [], fullMarks = []
+  for (const r of rows ?? []) (isFullMarks(r) ? fullMarks : review).push(r)
+  return { review, fullMarks }
+}
+
+const needsDecision = r => r.aiOutcome !== 'not_counted' && !r.decision && !isFullMarks(r)
+const unopened = r => !r.decision && isFullMarks(r)
+
 // rounds: { [round]: status }. → { state, left }. States: absent ·
 // no_sheet (a row with no pages) · not_sent · with_vault · needs_total ·
 // pending · done · published · not_graded (a graded round that left this
@@ -80,7 +99,7 @@ export function sheetReview(sheet, grades, rounds = {}) {
     if (sheet.unreadableReason) return { state: sheet.manualTotal === null || sheet.manualTotal === undefined ? 'needs_total' : 'done', left: 0 }
     return { state: 'not_graded', left: 0 }
   }
-  const left = (grades ?? []).filter(r => r.aiOutcome !== 'not_counted' && !r.decision).length
+  const left = (grades ?? []).filter(needsDecision).length
   return { state: left ? 'pending' : 'done', left }
 }
 
@@ -90,7 +109,7 @@ const names = list => list.join(', ')
 // Publishing (2026-12-28) records the results once the teacher says so, and
 // can run again after late sheets. gradesByLws: { [lwsId]: grade rows };
 // missing: students of the batch with no sheet row [{ lwsId, name }].
-// → { blockers, students, absent, toPublish }. `students` is the whole result:
+// → { blockers, students, absent, toPublish, unchecked }. `students` is the whole result:
 // sheets published before plus the ones this publish adds.
 export function planPublish(test, sheets, gradesByLws, rounds = {}, missing = []) {
   const choices = test.scheme?.choices ?? []
@@ -101,6 +120,7 @@ export function planPublish(test, sheets, gradesByLws, rounds = {}, missing = []
   const marks = {}
   const absent = []
   let toPublish = 0
+  let unchecked = 0
   for (const s of sheets ?? []) {
     const rows = gradesByLws?.[s.lwsId] ?? []
     const r = sheetReview(s, rows, rounds)
@@ -110,7 +130,7 @@ export function planPublish(test, sheets, gradesByLws, rounds = {}, missing = []
     if (r.state === 'pending') { review.push(`${s.name}: ${plural(r.left, 'question', 'questions')} still to review.`); continue }
     if (r.state === 'needs_total') { review.push(`${s.name}: type the total (PYQ Vault could not read the sheet).`); continue }
     if (r.state === 'not_graded') { review.push(`${s.name}: no grade from PYQ Vault yet.`); continue }
-    if (r.state === 'done') toPublish++
+    if (r.state === 'done') { toPublish++; unchecked += rows.filter(unopened).length }
     roster.push({ name: s.name })
     marks[s.name] = String(sheetMarks(s, rows, choices))
   }
@@ -120,7 +140,7 @@ export function planPublish(test, sheets, gradesByLws, rounds = {}, missing = []
   if (notSent.length) blockers.push(`${plural(notSent.length, 'uploaded sheet', 'uploaded sheets')} not sent: ${names(notSent)}.`)
   blockers.push(...review)
   if (!blockers.length && roster.length === 0) blockers.push('No sheet has marks yet.')
-  return { blockers, students: buildOfflineStudentRows(roster, marks), absent, toPublish }
+  return { blockers, students: buildOfflineStudentRows(roster, marks), absent, toPublish, unchecked }
 }
 
 // The exam object addExam/replaceExam take. `existing` (approved before, then
