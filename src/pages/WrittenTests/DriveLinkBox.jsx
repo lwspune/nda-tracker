@@ -7,11 +7,12 @@ import useStore from '../../store/useStore'
 //
 //   link   - the folder already sent, or null
 //   pulled - PYQ Vault has picked it up, so it can be replaced but not removed
+//   onLink - told the link after each save, null once it is removed
 //
 // A teacher may add photos to the folder later. PYQ Vault cannot see that by
 // itself, so "I've added more photos" sends the same link again, which queues
 // the folder once more.
-export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPulled }) {
+export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPulled, onLink }) {
   const setDriveLink = useStore(s => s.setWrittenTestDriveLink)
   const [link, setLink] = useState(savedLink)
   const [pulled, setPulled] = useState(savedPulled)
@@ -32,6 +33,7 @@ export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPul
     setPulled(false)
     setEditing(!r.link)
     setAgain(more)
+    onLink?.(r.link)
   }
 
   return (

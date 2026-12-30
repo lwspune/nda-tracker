@@ -593,6 +593,34 @@ describe('Google Drive link for the whole class', () => {
     expect(await screen.findByRole('button', { name: "I've added more photos" })).toBeTruthy()
   })
 
+  // "No sheets uploaded yet" under a link that was already sent read as if the
+  // link had failed (2026-12-30).
+  it('says the link is already with PYQ Vault when Send is tapped with no sheets', async () => {
+    open(draft({ driveLink: link }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to PYQ Vault' }))
+    expect(await screen.findByText('Your Drive link is already with PYQ Vault. You can close this.')).toBeTruthy()
+    expect(screen.queryByText(/No sheets uploaded yet/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('knows a link sent or removed in the same sitting', async () => {
+    open(draft())
+    const send = await screen.findByRole('button', { name: 'Send to PYQ Vault' })
+    fireEvent.click(send)
+    expect(await screen.findByText(/No sheets uploaded yet/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Google Drive folder link'), { target: { value: link } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send link to PYQ Vault' }))
+    await screen.findByText('Link sent to PYQ Vault.')
+    expect(screen.queryByText(/No sheets uploaded yet/)).toBeNull()
+    fireEvent.click(send)
+    expect(await screen.findByText(/already with PYQ Vault/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove link' }))
+    await screen.findByLabelText('Google Drive folder link')
+    expect(screen.queryByText(/already with PYQ Vault/)).toBeNull()
+    fireEvent.click(send)
+    expect(await screen.findByText(/No sheets uploaded yet/)).toBeTruthy()
+  })
+
   it('says so when PYQ Vault could not be told about the new photos', async () => {
     mockStore.setWrittenTestDriveLink = vi.fn(async () => ({ ok: false, error: 'not your written test' }))
     open(draft({ driveLink: link, drivePulledAt: '2026-12-30T10:00:00Z' }))

@@ -171,6 +171,8 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
   const [rowError, setRowError] = useState({})
   const [sending, setSending] = useState(false)
   const [open, setOpen] = useState({})                      // lwsId -> pages shown
+  const [driveLink, setDriveLink] = useState(draft?.driveLink ?? null)
+  const [linkNote, setLinkNote] = useState(false)           // Send tapped with a link and no sheets
 
   useEffect(() => {
     if (!isDraft) return
@@ -244,7 +246,12 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
   // tracker draws no disabled style, so a switched-off button looked like a
   // broken one ("button not clicking").
   async function send() {
-    if (progress.toSend === 0) { setError('No sheets uploaded yet. For a Google Drive folder, use "Send link to PYQ Vault" above.'); return }
+    if (progress.toSend === 0) {
+      if (driveLink) { setError(''); setLinkNote(true) }
+      else setError('No sheets uploaded yet. For a Google Drive folder, use "Send link to PYQ Vault" above.')
+      return
+    }
+    setLinkNote(false)
     setSending(true)
     setError('')
     const r = await sendWrittenTest(testId)
@@ -256,6 +263,7 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {error && <p role="alert" className="basis-full text-right text-[13px] text-red-800">{error}</p>}
+      {linkNote && progress.toSend === 0 && <p role="status" className="basis-full text-right text-[13px] text-green-800">Your Drive link is already with PYQ Vault. You can close this.</p>}
       <button type="button" className="btn min-h-[44px] px-4 text-[13px]" onClick={onClose} disabled={working}>Finish later</button>
       <button type="button" className="btn btn-primary min-h-[44px] px-4 text-[13px]" onClick={send}
               disabled={working || saved === null}>
@@ -273,7 +281,8 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
             <div className="text-ink-3">{info.subject} · {info.batch} · {info.date} · {info.maxMarks} marks · paper: {files(info.paperCount)}</div>
           </div>
         )}
-        <DriveLinkBox testId={testId} link={draft?.driveLink ?? null} pulled={!!draft?.drivePulledAt} />
+        <DriveLinkBox testId={testId} link={draft?.driveLink ?? null} pulled={!!draft?.drivePulledAt}
+                      onLink={l => { setDriveLink(l); setLinkNote(false); setError('') }} />
         <p className="text-ink-2">Or add each student's sheet here. Each sheet is saved as soon as you pick it. Send the sheets you have now and the rest later: results reach students only when you publish them.</p>
         {saved === null ? (
           <span className="text-ink-3"><Spinner size="sm" /> Loading what was saved…</span>
