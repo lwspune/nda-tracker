@@ -22,6 +22,7 @@
     "merge:subtopics:sync": "node migrate_subtopics_supabase.js",
     "fees:import": "node scripts/fees/importDueReports.js",
     "eis:check": "node scripts/eis/checkStudents.js",
+    "written:drive-sheets": "node scripts/written-tests/drive-sheets.js",
     "grading:pull": "node scripts/grading/pull.js",
     "grading:preview": "node scripts/grading/preview.js",
     "grading:rotate": "python -E -P scripts/grading/pages.py rotate",
