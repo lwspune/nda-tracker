@@ -18,6 +18,9 @@
 //                   comment, for PYQ Vault to improve the grader. A test comes
 //                   again after each publish, whole (publishedAt says which)
 //   wt-feedback-ack PYQ Vault has stored them
+//   wt-drive-queue  Google Drive folders of answer-sheet photos not picked up
+//                   yet (2026-12-30); the vault sorts them by student
+//   wt-drive-pulled PYQ Vault has the photos of that link
 import { openVaultSync } from './_examPaper.js'
 import { WRITTEN_TESTS_BUCKET, markedPath } from '../src/lib/writtenTests/upload.js'
 import { validateWrittenReport, MAX_PAGES } from '../src/lib/writtenTests/report.js'
@@ -163,4 +166,31 @@ export async function handleWtFeedbackAck(req, res, env) {
     .in('id', ids).eq('status', 'approved').select('id')
   if (error) return fail(res, 500, 'Could not record the feedback as read', error.message)
   return res.status(200).json({ ok: true, acknowledged: (data ?? []).map(r => r.id) })
+}
+
+export async function handleWtDriveQueue(req, res, env) {
+  const supabase = openVaultSync(req, res, env)
+  if (!supabase) return
+  const { data, error } = await supabase.from('written_tests').select('*')
+    .not('drive_link', 'is', null).is('drive_pulled_at', null).order('drive_link_at')
+  if (error) return fail(res, 500, 'Could not read the Drive links', error.message)
+  return res.status(200).json({ ok: true, tests: (data ?? []).map(t => ({
+    testId: t.id, name: t.name, date: t.test_date, subject: t.subject, batch: t.batch, maxMarks: Number(t.max_marks),
+    createdBy: t.created_by ?? null, driveLink: t.drive_link, sentAt: t.drive_link_at,
+  })) })
+}
+
+// The link comes back with the id, so a teacher who changed it in between is
+// not told that the new folder was picked up.
+export async function handleWtDrivePulled(req, res, env) {
+  const supabase = openVaultSync(req, res, env)
+  if (!supabase) return
+  const testId = testIdOf(req.body)
+  const driveLink = String(req.body?.driveLink || '').trim()
+  if (!testId || !driveLink) return fail(res, 400, 'testId and driveLink are required')
+  const { data, error } = await supabase.from('written_tests').update({ drive_pulled_at: new Date().toISOString() })
+    .eq('id', testId).eq('drive_link', driveLink).is('drive_pulled_at', null).select('id')
+  if (error) return fail(res, 500, 'Could not mark the link picked up', error.message)
+  if (!data?.length) return fail(res, 404, `No waiting Drive link like that on ${testId}`)
+  return res.status(200).json({ ok: true, testId })
 }

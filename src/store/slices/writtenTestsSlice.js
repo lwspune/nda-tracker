@@ -4,6 +4,7 @@ import {
   WRITTEN_TESTS_BUCKET, MAX_FILES, checkFiles, validateTestForm, newTestId, paperPath, sheetPath, markedPath,
 } from '../../lib/writtenTests/upload'
 import { checkDecision, planPublish, buildWrittenTestExam } from '../../lib/writtenTests/review'
+import { checkDriveLink } from '../../lib/writtenTests/driveLink'
 import { checkAssign, normEmail } from '../../lib/writtenTests/assign'
 
 // Written tests graded by PYQ Vault (2026-12-27; CROSS_APP_SYNC.md section 4).
@@ -20,6 +21,7 @@ export const mapTest = r => ({
   paperFiles: r.paper_files ?? [], status: r.status, source: r.source, createdBy: r.created_by ?? null,
   scheme: r.scheme ?? null, examId: r.exam_id ?? null,
   gradedAt: r.graded_at ?? null, approvedAt: r.approved_at ?? null, publishedAt: r.published_at ?? null, createdAt: r.created_at,
+  driveLink: r.drive_link ?? null, drivePulledAt: r.drive_pulled_at ?? null,
 })
 export const mapRound = r => ({
   round: r.round, status: r.status, regradeReason: r.regrade_reason ?? null, sentAt: r.sent_at ?? null, gradedAt: r.graded_at ?? null,
@@ -198,6 +200,18 @@ export const createWrittenTestsSlice = (set, get) => ({
     if (error) return { ok: false, error: `Could not send to PYQ Vault: ${error.message}` }
     await get().loadWrittenTests()
     return { ok: true, round: data?.round ?? null, sheets: data?.sheets ?? 0 }
+  },
+
+  // One Google Drive folder with every student's photos (2026-12-30), for PYQ
+  // Vault to sort. null takes it back. The list is not reloaded here: the
+  // upload window is still open, and its close reloads it.
+  // → { ok, link } | { ok: false, error }
+  async setWrittenTestDriveLink(testId, raw) {
+    const c = raw === null ? { ok: true, link: null } : checkDriveLink(raw)
+    if (!c.ok) return c
+    const { error } = await supabase.rpc('written_test_set_drive_link', { p_test: testId, p_link: c.link })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true, link: c.link }
   },
 
   async deleteWrittenTest(test) {

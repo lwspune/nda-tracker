@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { WRITTEN_TESTS_BUCKET, ALL_TYPES, MAX_FILE_BYTES, TEST_STATUSES, ROUND_STATUSES, MAX_FILES } from '../upload'
 import { OUTCOMES } from '../report'
 import { MAX_COMMENT_CHARS, MAX_NOTE_CHARS } from '../review'
+import { DRIVE_LINK_PATTERN } from '../driveLink'
 import { CAUSES } from '../../assignments/grade.js'
 
 // The database repeats the rules the JS checks, and is the actual boundary.
@@ -137,5 +138,26 @@ describe('written test unchecked migration', () => {
     expect(sql).toContain(`g.decision IS NULL AND NOT (${fullMarks})`)
     expect(sql).toContain("SET decision = 'unchecked', decided_at = now()")
     expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_publish(text, jsonb) FROM public, anon')
+  })
+})
+
+// 2026-12-30: one Google Drive folder with every student's photos.
+describe('written test drive link migration', () => {
+  const f = readdirSync(dir).find(x => x.endsWith('_written_test_drive_link.sql'))
+  const sql = (f ? readFileSync(join(dir, f), 'utf8') : '').replace(/\s+/g, ' ')
+
+  it('exists, with its behaviour check', () => {
+    expect(f).toBeTruthy()
+    expect(readdirSync(join(process.cwd(), 'supabase', 'tests'))).toContain('written_test_drive_link.sql')
+  })
+
+  it('stores only the clean folder link the JS makes', () => {
+    expect(sql).toContain(`drive_link ~ '${DRIVE_LINK_PATTERN}'`)
+  })
+
+  it('lets only those who may edit the test save a link, never anon', () => {
+    expect(sql).toContain('SECURITY DEFINER SET search_path = public, pg_temp')
+    expect(sql).toContain('NOT written_test_can_edit(t.created_by)')
+    expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_set_drive_link(text, text) FROM public, anon')
   })
 })

@@ -302,6 +302,10 @@ sheet) marks what students see. Staff write a sheet only while it is unsent (`ro
 `written_test_file_writable(path)`. Functions: `written_test_send`, `written_test_save_report(test,
 round, scheme, sheets)`, `written_test_decide`, `written_test_set_total`, `written_test_send_back`
 (returns the round), `written_test_publish(test, absent)`; `written_test_approve` is gone.
+**Google Drive link (2026-12-30, `20261230120000_written_test_drive_link.sql`, behaviour check
+`supabase/tests/written_test_drive_link.sql`):** `written_tests.drive_link` (one clean folder address,
+CHECKed), `drive_link_at`/`drive_link_by`, and `drive_pulled_at` once PYQ Vault has it. Written by
+`written_test_set_drive_link(test, link)`; null takes back a link not picked up yet.
 
 ### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
 

@@ -6,7 +6,7 @@ import { bearerFrom, getUserOrNull } from './_auth.js'
 import { readEnvLocal } from './_env.js'
 import { familyNumbers } from './_families.js'
 import { handleQpQueue, handleQpPulled, handleQpTags } from './_examPaper.js'
-import { handleWtQueue, handleWtPulled, handleWtUploadUrls, handleWtReport, handleWtFeedback, handleWtFeedbackAck } from './_writtenTests.js'
+import { handleWtQueue, handleWtPulled, handleWtUploadUrls, handleWtReport, handleWtFeedback, handleWtFeedbackAck, handleWtDriveQueue, handleWtDrivePulled } from './_writtenTests.js'
 import { createHash, timingSafeEqual } from 'crypto'
 
 // Cross-app quiz import. PYQ Vault (question-bank) harvests Level-1 recall MCQs
@@ -59,6 +59,8 @@ export default async function handler(req, res) {
   if (qpKind === 'wt-report')       { await handleWtReport(req, res, env);      return }
   if (qpKind === 'wt-feedback')     { await handleWtFeedback(req, res, env);    return }
   if (qpKind === 'wt-feedback-ack') { await handleWtFeedbackAck(req, res, env); return }
+  if (qpKind === 'wt-drive-queue')  { await handleWtDriveQueue(req, res, env);  return }
+  if (qpKind === 'wt-drive-pulled') { await handleWtDrivePulled(req, res, env); return }
 
   // ── OUTBOUND: current families' numbers TO GoPost (the marketing app) ─────
   // Its own secret, GOPOST_FAMILIES_SECRET, so neither PYQ Vault secret can read
