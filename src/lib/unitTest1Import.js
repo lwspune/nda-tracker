@@ -18,7 +18,8 @@
 // omitted entirely rather than scored 0.
 function readMark(raw) {
   const s = String(raw ?? '').trim()
-  if (s === '') return { kind: 'blank' }
+  // "-" and "_" are how a sheet writes "nothing here".
+  if (s === '' || /^[-_]+$/.test(s)) return { kind: 'blank' }
   const n = Number(s)
   if (!Number.isFinite(n)) return { kind: 'nonNumeric', value: s }
   return { kind: 'mark', value: n }
@@ -36,12 +37,22 @@ function slug(s) {
 // arithmetic, plus, in this workbook, fragments of duplicated rows pasted to
 // the right of two students. Bounding the read at Total is what keeps that
 // stray data out.
-export function parseClassSheet(rows) {
-  const maxRow = rows?.[0] ?? []
-  const header = rows?.[1] ?? []
+//
+// layout { nameHeader, firstSubjectCol } reads a sheet of another shape: the
+// header is the first row whose second cell is `nameHeader`, subjects start at
+// `firstSubjectCol`, and there is no Max Marks row (every max is NaN, so the
+// builder uses the paper's or the class's).
+export function parseClassSheet(rows, layout = null) {
+  let headerRow = 1
+  if (layout) {
+    headerRow = (rows ?? []).findIndex(r => String(r?.[1] ?? '').trim() === layout.nameHeader)
+    if (headerRow === -1) throw new Error(`no header row with "${layout.nameHeader}" in the second column`)
+  }
+  const maxRow = layout ? [] : rows?.[0] ?? []
+  const header = rows?.[headerRow] ?? []
 
   const subjects = []
-  for (let c = 3; c < header.length; c++) {
+  for (let c = layout?.firstSubjectCol ?? 3; c < header.length; c++) {
     const name = String(header[c] ?? '').trim()
     if (!name || name === 'Total' || name === 'Percentage') break
     // Blank → NaN, not Number('') === 0, so the builder falls back to the
@@ -51,7 +62,7 @@ export function parseClassSheet(rows) {
   }
 
   const students = []
-  for (const row of (rows ?? []).slice(2)) {
+  for (const row of (rows ?? []).slice(headerRow + 1)) {
     const name = String(row?.[1] ?? '').trim()
     if (!name) continue
     const marks = {}
@@ -68,13 +79,18 @@ export function parseClassSheet(rows) {
 //   examKey     id segment, `exam_<examKey>_<cls>_<paper>` (default 'ut1').
 //   examLabel   name prefix, `<examLabel>: <paper> (<cls>)` (default 'Unit Test 1').
 //               Together they keep one school exam from overwriting another.
-//   papers      [{ column, subject, date, maxMarks? }] — one per timetable slot.
+//   layout      passed to `parseClassSheet` for a sheet of another shape.
+//   papers      [{ column, subject, date, maxMarks?, label? }] — one per slot.
+//               label replaces the column name in the exam's id and name.
 //               The column name is the join key to the sheet header; maxMarks,
 //               when given, overrides the sheet's Max Marks row for that paper.
 //   noExamColumns { column: reason } — sheet columns that build no exam: marks
 //               not entered yet, or a paper the class does not take. Each is
 //               reported with how many marks it holds, so a column that fills in
 //               later cannot be left behind silently.
+//   heldColumns { column: reason } — columns that hold marks but are left for
+//               later on purpose. Counted in the report, never blocking.
+//   leaveOut    { name: reason } — sheet rows that are not a tracker student.
 //   skipAll     names recorded as absent from every paper in the class.
 //   skipZeros   names whose 0 cells are absences; their non-zero marks still land.
 //   skipPapers  { name: [column, …] } — absent from those papers only.
@@ -86,7 +102,7 @@ export function parseClassSheet(rows) {
 // resolveName — sheet spelling → canonical name, or null when unknown. Writing
 // the canonical name is what stops the import minting a new spelling variant.
 export function buildUnitTestExams({ rows, config, resolveName }) {
-  const { subjects, students } = parseClassSheet(rows)
+  const { subjects, students } = parseClassSheet(rows, config.layout)
   const cls = config.cls
   const papers = config.papers ?? []
 
@@ -95,6 +111,8 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
   const skipPapers = config.skipPapers ?? {}
   const overrides  = config.markOverrides ?? {}
   const noExam     = config.noExamColumns ?? {}
+  const held       = config.heldColumns ?? {}
+  const leaveOut   = config.leaveOut ?? {}
   const examKey    = config.examKey ?? 'ut1'
   const examLabel  = config.examLabel ?? 'Unit Test 1'
 
@@ -102,6 +120,7 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
     unmatched: [], nonNumeric: [], overMax: [], corrected: [],
     skippedAll: [], skippedZeros: [], skippedPapers: [],
     unmappedColumns: [], missingColumns: [], noExam: [],
+    held: [], leftOut: [], duplicates: [],
   }
 
   // A column the sheet has but no paper claims would silently become a missing
@@ -110,9 +129,10 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
   const byColumn = new Map(papers.map(p => [p.column, p]))
   for (const s of subjects) {
     if (byColumn.has(s.name)) continue
-    if (s.name in noExam) {
+    if (s.name in noExam || s.name in held) {
       const marks = students.filter(st => readMark(st.marks[s.name]).kind === 'mark').length
-      report.noExam.push({ cls, column: s.name, reason: noExam[s.name], marks })
+      if (s.name in held) report.held.push({ cls, column: s.name, reason: held[s.name], marks })
+      else report.noExam.push({ cls, column: s.name, reason: noExam[s.name], marks })
     } else {
       report.unmappedColumns.push({ cls, column: s.name })
     }
@@ -135,6 +155,7 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
 
     const studentRows = []
     for (const st of students) {
+      if (st.name in leaveOut) continue              // reported once, below
       const canonical = resolveName(st.name)
       if (!canonical) continue                       // reported once, below
 
@@ -186,8 +207,8 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
     exams.push({
       // Stable and derived, so a re-run updates the same exam instead of
       // minting a second copy of it.
-      id: `exam_${examKey}_${cls}_${slug(paper.column)}`,
-      name: `${examLabel}: ${paper.column} (${cls})`,
+      id: `exam_${examKey}_${cls}_${slug(paper.label ?? paper.column)}`,
+      name: `${examLabel}: ${paper.label ?? paper.column} (${cls})`,
       date: paper.date,
       subject: paper.subject,
       batch: config.batch,
@@ -199,8 +220,19 @@ export function buildUnitTestExams({ rows, config, resolveName }) {
     })
   }
 
+  const rowsOf = new Map()   // canonical name → sheet rows filed under it
   for (const st of students) {
-    if (!resolveName(st.name)) report.unmatched.push({ cls, name: st.name })
+    if (st.name in leaveOut) {
+      const marks = Object.values(st.marks).filter(m => readMark(m).kind === 'mark').length
+      report.leftOut.push({ cls, name: st.name, reason: leaveOut[st.name], marks })
+      continue
+    }
+    const canonical = resolveName(st.name)
+    if (!canonical) { report.unmatched.push({ cls, name: st.name }); continue }
+    rowsOf.set(canonical, [...(rowsOf.get(canonical) ?? []), st.name])
+  }
+  for (const [name, sheetRows] of rowsOf) {
+    if (sheetRows.length > 1) report.duplicates.push({ cls, name, rows: sheetRows })
   }
   for (const [name, n] of skippedAllCount)   report.skippedAll.push({ cls, name, papers: n })
   for (const [name, n] of skippedZerosCount) report.skippedZeros.push({ cls, name, papers: n })
