@@ -62,6 +62,9 @@ export function checkFiles(files, kind) {
   return { ok: true, files: out }
 }
 
+// Several batches are stored comma-joined (./batches). The DB check repeats this.
+export const MAX_BATCH_CHARS = 400
+
 const halves = n => Number.isFinite(n) && Math.round(n * 2) === n * 2
 
 export function validateTestForm({ name, date, subject, batch, maxMarks }) {
@@ -69,7 +72,8 @@ export function validateTestForm({ name, date, subject, batch, maxMarks }) {
   if (!t(name) || t(name).length > 120) return { ok: false, error: 'Give the test a name (up to 120 characters).' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(t(date))) return { ok: false, error: 'Pick the date the test was written.' }
   if (!t(subject)) return { ok: false, error: 'Pick the subject.' }
-  if (!t(batch)) return { ok: false, error: 'Pick the batch.' }
+  if (!t(batch)) return { ok: false, error: 'Pick at least one batch.' }
+  if (t(batch).length > MAX_BATCH_CHARS) return { ok: false, error: 'Pick fewer batches for one test.' }
   const max = Number(t(maxMarks))
   if (!(max > 0 && max <= 1000 && halves(max))) return { ok: false, error: 'Enter the max marks (up to 1000, whole or half marks).' }
   return { ok: true, test: { name: t(name), date: t(date), subject: t(subject), batch: t(batch), maxMarks: max } }

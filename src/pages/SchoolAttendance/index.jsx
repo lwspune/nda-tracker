@@ -10,6 +10,7 @@ import WrittenTestsCard from '../WrittenTests/WrittenTestsCard'
 import AddTest from '../AddTest/AddTest'
 import { addTestChoices } from '../AddTest/choices'
 import { teacherWrittenTargets } from '../../lib/writtenTests/targets'
+import { getExamBatches } from '../../lib/analytics'
 import { visibleBatchOptions } from '../../lib/batchVisibility'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
 import { resolveOnLeave } from '../../lib/analytics/chain'
@@ -141,7 +142,8 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
       e?.source === 'teacher'
       && e.createdBy === email
       && e.date === date
-      && own.has(`${e.subject}|${e.batch}`)
+      // A test shared by several batches is theirs when they teach any of them.
+      && getExamBatches(e).some(b => own.has(`${e.subject}|${b}`))
     )
   }, [exams, quizTargets, email, date])
 
@@ -602,7 +604,7 @@ export default function SchoolAttendancePage({ email, initialDate, onLogout }) {
                     <button
                       type="button"
                       onClick={() => setQuizModal({
-                        target: quizTargets.find(t => t.key === `${q.subject}|${q.batch}`) ?? null,
+                        target: quizTargets.find(t => t.subject === q.subject && getExamBatches(q).includes(t.batchName)) ?? null,
                         exam: q,
                       })}
                       className="btn text-[12px] min-h-[44px] px-3 shrink-0"

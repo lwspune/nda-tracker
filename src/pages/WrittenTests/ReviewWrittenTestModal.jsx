@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Alert, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
 import { sheetReview, planPublish, countedGrades, splitForReview } from '../../lib/writtenTests/review'
-import { buildOfflineRoster } from '../../lib/offlineRoster'
+import { absentByBatch, batchRoster } from '../../lib/writtenTests/batches'
 import { markedPageOverlays } from '../../lib/writtenTests/pages'
 import { MarkedPages } from '../Homework/MarkedPaperReport'
 import { chapterStrength, classChapterStrength } from '../../lib/writtenTests/chapters'
@@ -190,13 +190,15 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
   const current = sheets.find(s => s.lwsId === picked)
     ?? sheets.find(s => ['pending', 'needs_total'].includes(stateOf(s)))
     ?? sheets.find(s => OPENABLE.has(stateOf(s))) ?? null
-  // Students of the batch with no sheet row at all: recorded absent on publish.
+  // Students of the test's batches with no sheet row at all: recorded absent on publish.
   const missing = useMemo(() => {
     const have = new Set(sheets.map(s => s.lwsId))
-    return buildOfflineRoster(studentProfiles ?? {}, [test.batch])
+    return batchRoster(studentProfiles ?? {}, test.batch)
       .filter(s => s.lwsId && !have.has(s.lwsId)).map(s => ({ lwsId: s.lwsId, name: s.name }))
   }, [sheets, studentProfiles, test.batch])
   const plan = detail ? planPublish(test, sheets, detail.grades, rounds, missing) : { blockers: ['Loading…'], absent: [], students: [], toPublish: 0 }
+  const perBatch = absentByBatch(studentProfiles ?? {}, test.batch, plan.absent)
+  const noneFrom = perBatch.filter(b => b.total > 0 && b.absent === b.total).map(b => b.batch)
   const again = test.status === 'approved'
   const canSendBack = test.status === 'open' && Object.values(rounds).every(st => st === 'graded')
   const currentPublished = current ? stateOf(current) === 'published' : false
@@ -242,6 +244,12 @@ export default function ReviewWrittenTestModal({ test, mode, email, onClose }) {
         {again ? 'Publish again' : 'Publish results'} for {plan.students.length} {plan.students.length === 1 ? 'student' : 'students'}? Students see their reports and the marks are recorded.
       </p>
       {plan.absent.length > 0 && <p className="text-[13px] text-amber-800">Recorded absent (no sheet): {plan.absent.join(', ')}.</p>}
+      {plan.absent.length > 0 && perBatch.length > 0 && (
+        <p className="text-[13px] text-amber-800">Absent by batch: {perBatch.map(b => `${b.batch} ${b.absent} of ${b.total}`).join(', ')}.</p>
+      )}
+      {noneFrom.length > 0 && (
+        <p className="text-[13px] font-semibold text-red-800">No sheet from anyone in {noneFrom.join(' or ')}. If they have not written the test yet, cancel and publish later.</p>
+      )}
       {plan.unchecked > 0 && (
         <p className="text-[13px] text-ink-3">
           {plan.unchecked === 1 ? '1 full-mark question you did not check keeps' : `${plan.unchecked} full-mark questions you did not check keep`} PYQ Vault&rsquo;s marks, saved as not checked by you.

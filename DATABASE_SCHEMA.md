@@ -306,6 +306,8 @@ round, scheme, sheets)`, `written_test_decide`, `written_test_set_total`, `writt
 `supabase/tests/written_test_drive_link.sql`):** `written_tests.drive_link` (one clean folder address,
 CHECKed), `drive_link_at`/`drive_link_by`, and `drive_pulled_at` once PYQ Vault has it. Written by
 `written_test_set_drive_link(test, link)`; null takes back a link not picked up yet.
+**Several batches (2026-12-30, `20261230150000_written_test_batches.sql`):** `written_tests.batch` may
+hold several batch names comma-joined, like `exams.batch`; its check allows 400 characters (was 120).
 
 ### `exam_paper_requests` — a question paper attached for PYQ Vault to read (2026-12-27)
 
