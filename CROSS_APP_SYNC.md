@@ -332,6 +332,10 @@ page order. PYQ Vault opens it and sorts the photos by student. Only the link cr
 the sorted sheets come back is decided after the first trial, and nothing is graded from it until
 then. No student names are sent.
 
+Photos may be added to the folder later: *I've added more photos* sends the same link again, which
+clears `drive_pulled_at`, so the test is back in `wt-drive-queue`. A link seen before therefore means
+"look for new files", and the vault must skip the Drive files it has already sorted.
+
 ```
 { "kind": "wt-drive-queue" }   links not picked up yet
 → 200 { ok, tests: [ { testId, name, date, subject, batch, maxMarks, createdBy, driveLink, sentAt } ] }

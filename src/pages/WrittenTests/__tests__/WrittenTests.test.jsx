@@ -520,6 +520,25 @@ describe('Google Drive link for the whole class', () => {
     expect(screen.getByLabelText('Google Drive folder link').value).toBe('x')
   })
 
+  it('asks PYQ Vault to look again when more photos were added, picked up or not', async () => {
+    const { unmount } = open(draft({ driveLink: link, drivePulledAt: '2026-12-30T10:00:00Z' }))
+    fireEvent.click(await screen.findByRole('button', { name: "I've added more photos" }))
+    await waitFor(() => expect(mockStore.setWrittenTestDriveLink).toHaveBeenCalledWith('wt_1', link))
+    expect(await screen.findByText(/PYQ Vault will check the folder for new photos/)).toBeTruthy()
+    expect(screen.queryByText(/is sorting the photos/)).toBeNull()
+    unmount()
+    open(draft({ driveLink: link }))
+    expect(await screen.findByRole('button', { name: "I've added more photos" })).toBeTruthy()
+  })
+
+  it('says so when PYQ Vault could not be told about the new photos', async () => {
+    mockStore.setWrittenTestDriveLink = vi.fn(async () => ({ ok: false, error: 'not your written test' }))
+    open(draft({ driveLink: link, drivePulledAt: '2026-12-30T10:00:00Z' }))
+    fireEvent.click(await screen.findByRole('button', { name: "I've added more photos" }))
+    expect(await screen.findByText('not your written test')).toBeTruthy()
+    expect(screen.queryByText(/will check the folder/)).toBeNull()
+  })
+
   it('can take back a link not picked up yet, but not one being sorted', async () => {
     const { unmount } = open(draft({ driveLink: link }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove link' }))

@@ -7,6 +7,10 @@ import useStore from '../../store/useStore'
 //
 //   link   - the folder already sent, or null
 //   pulled - PYQ Vault has picked it up, so it can be replaced but not removed
+//
+// A teacher may add photos to the folder later. PYQ Vault cannot see that by
+// itself, so "I've added more photos" sends the same link again, which queues
+// the folder once more.
 export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPulled }) {
   const setDriveLink = useStore(s => s.setWrittenTestDriveLink)
   const [link, setLink] = useState(savedLink)
@@ -15,8 +19,9 @@ export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPul
   const [editing, setEditing] = useState(!savedLink)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [again, setAgain] = useState(false)   // just told PYQ Vault about more photos
 
-  async function save(value) {
+  async function save(value, more = false) {
     setBusy(true)
     setError('')
     const r = await setDriveLink(testId, value)
@@ -26,6 +31,7 @@ export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPul
     setText(r.link ?? '')
     setPulled(false)
     setEditing(!r.link)
+    setAgain(more)
   }
 
   return (
@@ -55,15 +61,17 @@ export default function DriveLinkBox({ testId, link: savedLink, pulled: savedPul
       ) : (
         <>
           <p role="status" className="text-green-800">
-            {pulled ? 'PYQ Vault has the link and is sorting the photos.' : 'Link sent to PYQ Vault.'}
+            {pulled ? 'PYQ Vault has the link and is sorting the photos.' : again ? 'Done. PYQ Vault will check the folder for new photos.' : 'Link sent to PYQ Vault.'}
           </p>
+          <p className="text-ink-2">Adding photos later? Write the student's name or roll number on every page you add. When they are all in the folder, tap the button.</p>
+          <button type="button" className="btn btn-primary min-h-[44px] self-start px-4" disabled={busy} onClick={() => save(link, true)}>I've added more photos</button>
           <div className="flex flex-wrap items-center gap-2">
             <a href={link} target="_blank" rel="noopener noreferrer"
                className="inline-flex min-h-[44px] items-center rounded px-1 font-semibold text-accent hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
               Open the folder
             </a>
             <button type="button" className="btn min-h-[44px] px-3" disabled={busy} onClick={() => setEditing(true)}>Change link</button>
-            {!pulled && <button type="button" className="btn min-h-[44px] px-3" disabled={busy} onClick={() => save(null)}>{busy ? 'Removing…' : 'Remove link'}</button>}
+            {!pulled && <button type="button" className="btn min-h-[44px] px-3" disabled={busy} onClick={() => save(null)}>Remove link</button>}
           </div>
         </>
       )}
