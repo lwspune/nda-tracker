@@ -326,6 +326,20 @@ Every kind sits on `POST /api/quiz-import` (`api/_writtenTests.js`) and authenti
 { "kind": "wt-feedback-ack", "testIds": ["..."] }   → 200 { ok, acknowledged: [testId] }
 ```
 
+**One Google Drive folder for the class (2026-12-30, trial).** Instead of uploading sheets one by
+one, the teacher pastes the link of a Drive folder holding every photo, one student after another in
+page order. PYQ Vault opens it and sorts the photos by student. Only the link crosses for now: how
+the sorted sheets come back is decided after the first trial, and nothing is graded from it until
+then. No student names are sent.
+
+```
+{ "kind": "wt-drive-queue" }   links not picked up yet
+→ 200 { ok, tests: [ { testId, name, date, subject, batch, maxMarks, createdBy, driveLink, sentAt } ] }
+
+{ "kind": "wt-drive-pulled", "testId": "...", "driveLink": "..." }
+→ 200 { ok, testId } | 404 (not waiting, or the teacher has changed the link)
+```
+
 ## Sequencing
 
 1. **by-ids first.** Smaller, forces the payload shape into the open, and immediately fixes diagrams

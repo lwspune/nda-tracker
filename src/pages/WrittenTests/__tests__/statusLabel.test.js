@@ -32,3 +32,14 @@ describe('writtenTestStatus (graded in parts)', () => {
     expect(stage({ ...pub, rounds: [...pub.rounds, r(2, 'graded', { gradedAt: '2026-12-29T09:00:00Z' })] }, { hasExam: true })).toBe('needs')
   })
 })
+
+describe('writtenTestStatus with a Google Drive link', () => {
+  const t = { status: 'uploading', rounds: [], driveLink: 'https://drive.google.com/drive/folders/x', drivePulledAt: null }
+  it("is PYQ Vault's move once the link is sent", () => {
+    expect(writtenTestStatus(t)).toEqual({ label: 'Drive link sent to PYQ Vault', tone: 'neutral', stage: 'vault' })
+    expect(writtenTestStatus({ ...t, drivePulledAt: 'x' })).toEqual({ label: 'PYQ Vault is sorting the photos', tone: 'neutral', stage: 'vault' })
+  })
+  it('gives way to the rounds once sheets are sent', () => {
+    expect(writtenTestStatus({ ...t, status: 'open', rounds: [r(1, 'graded', { gradedAt: 'x' })] }).stage).toBe('needs')
+  })
+})

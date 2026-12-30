@@ -10,7 +10,7 @@ vi.mock('fs', () => ({ readFileSync: vi.fn(() => { throw new Error('no .env.loca
 
 function query(result, log) {
   const q = {}
-  for (const m of ['select', 'eq', 'in', 'is', 'order', 'update', 'limit']) q[m] = vi.fn((...args) => { log.push([m, ...args]); return q })
+  for (const m of ['select', 'eq', 'in', 'is', 'not', 'order', 'update', 'limit']) q[m] = vi.fn((...args) => { log.push([m, ...args]); return q })
   q.maybeSingle = vi.fn(() => Promise.resolve(result))
   q.then = (ok, bad) => Promise.resolve(result).then(ok, bad)
   return q
@@ -74,7 +74,7 @@ beforeEach(() => {
   vi.stubEnv('QUIZ_IMPORT_SECRET', 'import-secret')
 })
 
-describe.each(['wt-queue', 'wt-pulled', 'wt-upload-urls', 'wt-report', 'wt-feedback', 'wt-feedback-ack'])('%s auth', kind => {
+describe.each(['wt-queue', 'wt-pulled', 'wt-upload-urls', 'wt-report', 'wt-feedback', 'wt-feedback-ack', 'wt-drive-queue', 'wt-drive-pulled'])('%s auth', kind => {
   it('refuses the wrong secret, touching nothing', async () => {
     mockDb({})
     const res = await call({ kind }, { auth: 'Bearer nope' })
@@ -185,5 +185,33 @@ describe('wt-feedback', () => {
     const ack = await call({ kind: 'wt-feedback-ack', testIds: ['wt_1'] })
     expect(payloadOf(ack)).toEqual({ ok: true, acknowledged: ['wt_1'] })
     expect(calls.written_tests[0]).toContainEqual(['eq', 'status', 'approved'])
+  })
+})
+
+describe('wt-drive-queue', () => {
+  const link = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp'
+  it('lists each Drive link not picked up yet, with the test it belongs to', async () => {
+    const { calls } = mockDb({ written_tests: [{ data: [{ ...TEST, status: 'uploading', drive_link: link, drive_link_at: '2026-12-30T09:00:00Z' }], error: null }] })
+    const res = await call({ kind: 'wt-drive-queue' })
+    expect(payloadOf(res)).toEqual({ ok: true, tests: [{
+      testId: 'wt_1', name: 'Unit test 2', date: '2026-12-20', subject: 'Maths', batch: 'NDA A', maxMarks: 5,
+      createdBy: 't@x', driveLink: link, sentAt: '2026-12-30T09:00:00Z',
+    }] })
+    expect(calls.written_tests[0]).toEqual(expect.arrayContaining([['not', 'drive_link', 'is', null], ['is', 'drive_pulled_at', null]]))
+  })
+})
+
+describe('wt-drive-pulled', () => {
+  const link = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp'
+  it('marks the link picked up, only if it is still the same link', async () => {
+    const { calls } = mockDb({ written_tests: [{ data: [{ id: 'wt_1' }], error: null }] })
+    expect(payloadOf(await call({ kind: 'wt-drive-pulled', testId: 'wt_1', driveLink: link }))).toEqual({ ok: true, testId: 'wt_1' })
+    expect(calls.written_tests[0]).toEqual(expect.arrayContaining([['eq', 'id', 'wt_1'], ['eq', 'drive_link', link], ['is', 'drive_pulled_at', null]]))
+  })
+  it('needs both fields, and 404s a link that has changed', async () => {
+    mockDb({})
+    expect(statusOf(await call({ kind: 'wt-drive-pulled', testId: 'wt_1' }))).toBe(400)
+    mockDb({ written_tests: [{ data: [], error: null }] })
+    expect(statusOf(await call({ kind: 'wt-drive-pulled', testId: 'wt_1', driveLink: link }))).toBe(404)
   })
 })

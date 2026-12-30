@@ -489,3 +489,45 @@ describe('ReviewWrittenTestModal', () => {
     await waitFor(() => expect(mockStore.setSheetTotal).toHaveBeenCalledWith('wt_1', 'L1', 4, ''))
   })
 })
+
+describe('Google Drive link for the whole class', () => {
+  const link = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp'
+  const draft = over => test({ status: 'uploading', rounds: [], paperFiles: [{ path: 'p' }], driveLink: null, drivePulledAt: null, ...over })
+  beforeEach(() => {
+    mockStore.studentProfiles = { Asha: { name: 'Asha', lwsId: 'L1', batches: ['NDA A'] } }
+    mockStore.loadWrittenTestDetail = vi.fn(async () => ({ sheets: [], rounds: {} }))
+    mockStore.setWrittenTestDriveLink = vi.fn(async (id, l) => ({ ok: true, link: l }))
+  })
+  const open = t => render(<UploadWrittenTestModal targets={[]} mode="teacher" email="t@x.in" test={t} onClose={() => {}} onSent={() => {}} />)
+
+  it('sends the link and then shows it as sent, with a way to change it', async () => {
+    open(draft())
+    fireEvent.change(await screen.findByLabelText('Google Drive folder link'), { target: { value: link } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send link to PYQ Vault' }))
+    await waitFor(() => expect(mockStore.setWrittenTestDriveLink).toHaveBeenCalledWith('wt_1', link))
+    expect(await screen.findByText(/Link sent/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Open the folder/ }).getAttribute('href')).toBe(link)
+    fireEvent.click(screen.getByRole('button', { name: 'Change link' }))
+    expect(screen.getByLabelText('Google Drive folder link').value).toBe(link)
+  })
+
+  it('shows why a link was refused and keeps what was typed', async () => {
+    mockStore.setWrittenTestDriveLink = vi.fn(async () => ({ ok: false, error: 'That is a link to one file.' }))
+    open(draft())
+    fireEvent.change(await screen.findByLabelText('Google Drive folder link'), { target: { value: 'x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send link to PYQ Vault' }))
+    expect(await screen.findByText('That is a link to one file.')).toBeTruthy()
+    expect(screen.getByLabelText('Google Drive folder link').value).toBe('x')
+  })
+
+  it('can take back a link not picked up yet, but not one being sorted', async () => {
+    const { unmount } = open(draft({ driveLink: link }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove link' }))
+    await waitFor(() => expect(mockStore.setWrittenTestDriveLink).toHaveBeenCalledWith('wt_1', null))
+    expect(await screen.findByLabelText('Google Drive folder link')).toBeTruthy()
+    unmount()
+    open(draft({ driveLink: link, drivePulledAt: '2026-12-30T10:00:00Z' }))
+    expect(await screen.findByText(/sorting the photos/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove link' })).toBeNull()
+  })
+})

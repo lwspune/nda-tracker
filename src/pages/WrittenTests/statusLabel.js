@@ -6,6 +6,9 @@
 export function writtenTestStatus(test, { hasExam = false } = {}) {
   const rounds = test.rounds ?? []
   const away = rounds.filter(r => r.status !== 'graded')
+  if (test.status === 'uploading' && test.driveLink) {
+    return { label: test.drivePulledAt ? 'PYQ Vault is sorting the photos' : 'Drive link sent to PYQ Vault', tone: 'neutral', stage: 'vault' }
+  }
   if (test.status === 'uploading') return { label: 'Upload not finished', tone: 'amber', stage: 'needs' }
   if (away.some(r => r.regradeReason)) return { label: 'Sent back to PYQ Vault', tone: 'neutral', stage: 'vault' }
   if (away.length) return { label: 'With PYQ Vault', tone: 'neutral', stage: 'vault' }

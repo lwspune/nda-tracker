@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
 import { buildOfflineRoster } from '../../lib/offlineRoster'
+import DriveLinkBox from './DriveLinkBox'
 import { ACCEPT, sheetProgress, progressText } from '../../lib/writtenTests/upload'
 
 // Upload a written test for PYQ Vault to grade (2026-12-27): the question
@@ -30,7 +31,7 @@ export default function UploadWrittenTestModal({ targets, mode, email, test = nu
   const close = () => { if (!busy) onClose() }
 
   return testId ? (
-    <SheetsStep testId={testId} info={info} isDraft={!!test} setBusy={setBusy}
+    <SheetsStep testId={testId} info={info} draft={test} isDraft={!!test} setBusy={setBusy}
                 error={error} setError={setError} onClose={close} onSent={onSent} />
   ) : (
     <DetailsStep targets={targets} mode={mode} email={email} busy={busy} setBusy={setBusy}
@@ -145,7 +146,7 @@ const files = n => `${n} ${n === 1 ? 'file' : 'files'}`
 const sheetsWord = n => `${n} ${n === 1 ? 'sheet' : 'sheets'}`
 const LOCKED_TEXT = { with_vault: 'With PYQ Vault', graded: 'Graded, to review', published: 'Published' }
 
-function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, onSent }) {
+function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, onClose, onSent }) {
   const studentProfiles = useStore(s => s.studentProfiles)
   const loadWrittenTestDetail = useStore(s => s.loadWrittenTestDetail)
   const addPages = useStore(s => s.addWrittenTestPages)
@@ -261,7 +262,8 @@ function SheetsStep({ testId, info, isDraft, setBusy, error, setError, onClose, 
             <div className="text-ink-3">{info.subject} · {info.batch} · {info.date} · {info.maxMarks} marks · paper: {files(info.paperCount)}</div>
           </div>
         )}
-        <p className="text-ink-2">Each sheet is saved as soon as you pick it. Send the sheets you have now and the rest later: results reach students only when you publish them.</p>
+        <DriveLinkBox testId={testId} link={draft?.driveLink ?? null} pulled={!!draft?.drivePulledAt} />
+        <p className="text-ink-2">Or add each student's sheet here. Each sheet is saved as soon as you pick it. Send the sheets you have now and the rest later: results reach students only when you publish them.</p>
         {saved === null ? (
           <span className="text-ink-3"><Spinner size="sm" /> Loading what was saved…</span>
         ) : (

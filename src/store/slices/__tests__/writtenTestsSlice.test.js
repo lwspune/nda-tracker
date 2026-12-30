@@ -257,3 +257,27 @@ describe('assignWrittenTest', () => {
     expect(r).toEqual({ ok: false, error: 'only an admin can assign a written test' })
   })
 })
+
+describe('setWrittenTestDriveLink', () => {
+  const link = 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp'
+  it('saves the clean link', async () => {
+    fake()
+    const r = await store().get().setWrittenTestDriveLink('wt_1', `${link}?usp=sharing`)
+    expect(r).toEqual({ ok: true, link })
+    expect(supabase.rpc).toHaveBeenCalledWith('written_test_set_drive_link', { p_test: 'wt_1', p_link: link })
+  })
+  it('refuses a bad link without calling the database', async () => {
+    fake()
+    expect((await store().get().setWrittenTestDriveLink('wt_1', 'hello')).ok).toBe(false)
+    expect(supabase.rpc).not.toHaveBeenCalled()
+  })
+  it('removes the link with null', async () => {
+    fake()
+    expect(await store().get().setWrittenTestDriveLink('wt_1', null)).toEqual({ ok: true, link: null })
+    expect(supabase.rpc).toHaveBeenCalledWith('written_test_set_drive_link', { p_test: 'wt_1', p_link: null })
+  })
+  it("passes the database's refusal on", async () => {
+    fake({ rpcError: { message: 'not your written test' } })
+    expect(await store().get().setWrittenTestDriveLink('wt_1', link)).toEqual({ ok: false, error: 'not your written test' })
+  })
+})
