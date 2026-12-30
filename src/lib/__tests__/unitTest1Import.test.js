@@ -458,3 +458,73 @@ describe('findRemovals', () => {
   })
 })
 
+
+// The LWS Pune marksheet: a merged title, a header row further down, no Class
+// column and no Max Marks row, so subjects start right after Name.
+describe('LWS marksheet layout', () => {
+  const LAYOUT = { nameHeader: 'NAME', firstSubjectCol: 2 }
+  const LWS = [
+    ['State Board First Unit Test Marks (Out of 25)', '', '', '', ''],
+    ['', '', '', '', ''],
+    ['ROLL NO', 'NAME', 'Maths', 'IT', 'English (Out of 80)'],
+    [1, 'Asha Kale', 20, '_', 60],
+    [2, 'Bhavesh Rao', '-', 'A', ''],
+    [3, 'Chetan Naik', 7, 11, 55],
+  ]
+  const config = {
+    cls: '11th', batch: 'B', branch: 'LWS Pune', maxMarks: 25, layout: LAYOUT,
+    papers: [
+      { column: 'Maths', subject: 'Maths', date: '2026-08-11' },
+      { column: 'English (Out of 80)', label: 'English', subject: 'English', date: '2026-08-11', maxMarks: 80 },
+    ],
+    heldColumns: { IT: 'date not known yet' },
+  }
+  const build = (over = {}, resolveName = resolveAll) =>
+    buildUnitTestExams({ rows: LWS, config: { ...config, ...over }, resolveName })
+
+  it('finds the header row by its Name heading and reads from the first subject column', () => {
+    const { subjects, students } = parseClassSheet(LWS, LAYOUT)
+    expect(subjects.map(s => s.name)).toEqual(['Maths', 'IT', 'English (Out of 80)'])
+    expect(subjects.every(s => Number.isNaN(s.max))).toBe(true)
+    expect(students.map(s => s.name)).toEqual(['Asha Kale', 'Bhavesh Rao', 'Chetan Naik'])
+  })
+
+  it('throws when the header row is missing rather than reading nothing', () => {
+    expect(() => parseClassSheet([['x'], ['y']], LAYOUT)).toThrow(/NAME/)
+  })
+
+  it('uses the class max, a paper max, and the paper label for id and name', () => {
+    const { exams } = build()
+    expect(exams.map(e => [e.id, e.name, e.maxMarks])).toEqual([
+      ['exam_ut1_11th_maths', 'Unit Test 1: Maths (11th)', 25],
+      ['exam_ut1_11th_english', 'Unit Test 1: English (11th)', 80],
+    ])
+  })
+
+  it('reads a dash or underscore as blank, not as a value worth reporting', () => {
+    const { exams, report } = build()
+    expect(exams[0].students.map(s => [s.name, s.totalMarks])).toEqual([['Asha Kale', 20], ['Chetan Naik', 7]])
+    expect(report.nonNumeric).toEqual([])
+  })
+
+  it('heldColumns builds no exam and counts the marks waiting', () => {
+    const { exams, report } = build()
+    expect(exams.some(e => e.subject === 'IT')).toBe(false)
+    expect(report.unmappedColumns).toEqual([])
+    expect(report.held).toEqual([{ cls: '11th', column: 'IT', reason: 'date not known yet', marks: 1 }])
+  })
+
+  it('leaveOut drops a named non-student with their mark count, and is not unmatched', () => {
+    const { exams, report } = build(
+      { leaveOut: { 'Chetan Naik': 'not in the tracker' } },
+      n => (n === 'Chetan Naik' ? null : n))
+    expect(exams[0].students.map(s => s.name)).toEqual(['Asha Kale'])
+    expect(report.unmatched).toEqual([])
+    expect(report.leftOut).toEqual([{ cls: '11th', name: 'Chetan Naik', reason: 'not in the tracker', marks: 3 }])
+  })
+
+  it('two sheet rows resolving to one student are reported, never both filed silently', () => {
+    const { report } = build({}, n => (n === 'Chetan Naik' ? 'Asha Kale' : n))
+    expect(report.duplicates).toEqual([{ cls: '11th', name: 'Asha Kale', rows: ['Asha Kale', 'Chetan Naik'] }])
+  })
+})

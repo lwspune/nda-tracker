@@ -1435,3 +1435,16 @@ freeze absence times (`node migrate_absence_times.js`) before touching the timet
 calendar sync after. Then confirm in-app that the retired batch disappears from the batch pickers
 while the three "Record"-class sites (alignment + the join-order expressions) still show it, and
 that its exams, syllabus progress and attendance history are all still reachable.
+
+---
+
+## 2026-12-30 — LWS school exams: marks counted twice, and papers still to add
+
+**On hold (owner, 2026-12-30): do not delete without a fresh OK.** Five LWS Pune 11th students (Atharva Satish Ingle,
+Manas Bakde, Namita Vedpathak, Ritesh Dhanve, Shreyash Gaikwad) hold English + Geography marks in both
+`exam_term1_11th_english` / `exam_term1_11th_geography` (APJ) and `exam_lwsmid_11th_english` / `_geography`, so both
+papers count twice for them. Nine of the ten marks are identical; Ritesh's Geography is 43 (APJ) vs 32 (LWS). At least
+three were already sitting LWS tests on 2 Oct, so the APJ copies look like the wrong ones. If approved: back up the 10
+rows, then delete them. A full `migrate_term_1.js` run would put them back, so drop its five aliases too.
+
+**Still to add** with `migrate_lws_school_exams.js`: every paper in `noExamColumns`, once the sheet is filled.

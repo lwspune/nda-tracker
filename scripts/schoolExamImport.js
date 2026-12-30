@@ -1,4 +1,4 @@
-// Shared runner for importing an APJ school exam (Unit Test 1, Term 1, …) from
+// Shared runner for importing a school exam (APJ Unit Test 1 and Term 1, LWS Pune …) from
 // the school's wide marks workbook as offline exams.
 //
 // Each migrate_* script supplies only its config — workbook, classes, papers
@@ -111,7 +111,7 @@ export async function runSchoolExamImport({ workbook, classes, aliases = {} }) {
 
     const { exams, report } = buildUnitTestExams({ rows, config, resolveName })
     builtExams.push(...exams)
-    allReports.push({ cls: config.cls, report })
+    allReports.push({ cls: `${config.cls} · ${config.sheet}`, report })
   }
 
   const { exams: allExams, unknown } = selectExams(builtExams, only)
@@ -135,6 +135,7 @@ export async function runSchoolExamImport({ workbook, classes, aliases = {} }) {
   for (const { cls: c, report } of allReports) {
     const lines = []
     for (const r of report.unmatched)       { lines.push(`✗ UNMATCHED name, row dropped: "${r.name}"`); blocking++ }
+    for (const r of report.duplicates)      { lines.push(`✗ ${r.rows.length} sheet rows are one student, "${r.name}": ${r.rows.join(', ')}`); blocking++ }
     for (const r of report.unmappedColumns) { lines.push(`✗ sheet column with no configured paper: "${r.column}"`); blocking++ }
     for (const r of report.missingColumns)  { lines.push(`✗ configured paper with no sheet column: "${r.column}"`); blocking++ }
     for (const r of report.noExam) {
@@ -144,6 +145,8 @@ export async function runSchoolExamImport({ workbook, classes, aliases = {} }) {
       else if (r.marks) lines.push(`· "${r.column}" holds ${r.marks} marks but builds no exam (${r.reason})`)
       else lines.push(`· no exam for "${r.column}": ${r.reason}`)
     }
+    for (const r of report.held)            lines.push(`· HELD "${r.column}", ${r.marks} marks waiting: ${r.reason}`)
+    for (const r of report.leftOut)         lines.push(`· LEFT OUT ${r.name}, ${r.marks} marks: ${r.reason}`)
     for (const r of report.corrected)       lines.push(`~ corrected: ${r.name} ${r.column} = ${r.from} → ${r.to}`)
     for (const r of report.overMax)         lines.push(`· over max, cell omitted: ${r.name} ${r.column} = ${r.value} (max ${r.max})`)
     for (const r of report.nonNumeric)      lines.push(`· non-numeric, absent: ${r.name} ${r.column} = "${r.value}"`)
