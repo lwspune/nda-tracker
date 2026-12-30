@@ -233,7 +233,7 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
   // tracker draws no disabled style, so a switched-off button looked like a
   // broken one ("button not clicking").
   async function send() {
-    if (progress.toSend === 0) { setError('Upload at least one sheet to send.'); return }
+    if (progress.toSend === 0) { setError('No sheets uploaded yet. For a Google Drive folder, use "Send link to PYQ Vault" above.'); return }
     setSending(true)
     setError('')
     const r = await sendWrittenTest(testId)

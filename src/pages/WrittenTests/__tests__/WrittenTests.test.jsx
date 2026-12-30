@@ -219,7 +219,7 @@ describe('UploadWrittenTestModal', () => {
     const send = screen.getByRole('button', { name: 'Send to PYQ Vault' })
     // Clickable with nothing ready: it says why, instead of doing nothing.
     fireEvent.click(send)
-    expect(await screen.findByText('Upload at least one sheet to send.')).toBeTruthy()
+    expect(await screen.findByText('No sheets uploaded yet. For a Google Drive folder, use "Send link to PYQ Vault" above.')).toBeTruthy()
     expect(mockStore.sendWrittenTest).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Answer sheet for Asha'), { target: { files: [pdf('a.pdf')] } })
     await screen.findByText('Uploaded · 1 file')
