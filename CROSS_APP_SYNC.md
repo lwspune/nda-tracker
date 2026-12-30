@@ -330,11 +330,14 @@ Every kind sits on `POST /api/quiz-import` (`api/_writtenTests.js`) and authenti
 { "kind": "wt-feedback-ack", "testIds": ["..."] }   → 200 { ok, acknowledged: [testId] }
 ```
 
-**One Google Drive folder for the class (2026-12-30, trial).** Instead of uploading sheets one by
+**One Google Drive folder for the class (2026-12-30).** Instead of uploading sheets one by
 one, the teacher pastes the link of a Drive folder holding every photo, one student after another in
-page order. PYQ Vault opens it and sorts the photos by student. Only the link crosses for now: how
-the sorted sheets come back is decided after the first trial, and nothing is graded from it until
-then. No student names are sent.
+page order. PYQ Vault opens it and sorts the photos by student. Only the link crosses. The sorted
+photos come back with `npm run written:drive-sheets -- --test=<id> --dir=<folder of LWS ID folders>`
+(dry run; `--apply`), run here: it files them as those students' sheets and starts the round
+(`--pulled` with it also marks the link picked up). From there it is an ordinary round: pulled,
+graded, reviewed and published as above. Books that come later are filed the same way, as a later
+round. A book whose student cannot be named is left out and asked about. No student names are sent.
 
 Photos may be added to the folder later: *I've added more photos* sends the same link again, which
 clears `drive_pulled_at`, so the test is back in `wt-drive-queue`. A link seen before therefore means
