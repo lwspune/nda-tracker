@@ -614,6 +614,18 @@ describe('SchoolAttendancePage — Written Quiz', () => {
     expect(screen.getByLabelText(/marks for Arjun Sharma/i)).toHaveValue(12)
   })
 
+  it('lists and edits a test shared by several batches when one of them is theirs', async () => {
+    mockStore.exams = [{
+      id: 'exam_wt_1', date: THURSDAY, subject: 'Maths', batch: '11th_Z, 12th_A', name: 'Shared test',
+      source: 'teacher', createdBy: 'akash@lwspune.com', maxMarks: 20, questions: [],
+      students: [{ name: 'Arjun Sharma', totalMarks: 12 }],
+    }]
+    render(<SchoolAttendancePage email="akash@lwspune.com" initialDate={THURSDAY} />)
+    const strip = within(await screen.findByTestId('my-written-quizzes'))
+    fireEvent.click(strip.getByRole('button', { name: /edit shared test/i }))
+    expect(await screen.findByLabelText(/quiz name/i)).toHaveValue('Shared test')
+  })
+
   it('does not show another teacher\'s quiz', async () => {
     mockStore.exams = [{
       id: 'q2', date: THURSDAY, subject: 'Maths', batch: '12th_A', name: 'Not mine',

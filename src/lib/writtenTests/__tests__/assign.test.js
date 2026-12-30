@@ -29,6 +29,12 @@ describe('teacherOptions', () => {
     expect(o.others.map(t => t.name)).toEqual(['Akash Singh Sir', 'Bina Madam'])
   })
 
+  it('counts a teacher of any of the batches when several wrote the test', () => {
+    const o = teacherOptions({ test: { ...test, batch: 'NDA A, NDA B' }, teachers, timetables, mappings })
+    expect(o.teaching.map(t => t.name)).toEqual(['Akash Rathod Sir', 'Bina Madam'])
+    expect(o.firstLabel).toBe('Teaches Geography to NDA A or NDA B')
+  })
+
   it('leaves out a teacher with no email, and trims and lowercases the email', () => {
     const o = teacherOptions({ test, teachers, timetables, mappings })
     const all = [...o.teaching, ...o.others]

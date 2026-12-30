@@ -45,6 +45,9 @@ describe('written test files', () => {
     expect(validateTestForm({ ...ok, name: ' ' }).error).toMatch(/name/i)
     expect(validateTestForm({ ...ok, maxMarks: '40.3' }).error).toMatch(/max/i)
     expect(validateTestForm({ ...ok, date: '20-12-2026' }).error).toMatch(/date/i)
+    expect(validateTestForm({ ...ok, batch: '' }).error).toMatch(/batch/i)
+    expect(validateTestForm({ ...ok, batch: 'x'.repeat(400) }).ok).toBe(true)
+    expect(validateTestForm({ ...ok, batch: 'x'.repeat(401) }).error).toMatch(/fewer batches/i)
   })
 
   it('gives each student a state and counts what is ready to send', () => {

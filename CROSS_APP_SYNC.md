@@ -244,6 +244,10 @@ saved the moment it is picked (pages are added in several goes, numbered past th
 page, and removed one at a time; `files` order is page order), and the card's *Continue upload*
 reopens the draft another day.
 
+**Several batches (2026-12-30).** Batches that wrote the same paper can be one test: `batch` holds
+them comma-joined (`"NDA A, NDA B"`), the way every exam does, so the queue's `batch` may name more
+than one. There is still one paper, one scheme, one date and one Drive link.
+
 **Graded in parts (2026-12-28).** *Send* takes every uploaded sheet not sent yet as a **round**
 (`written_test_rounds`, made by `written_test_send`); the rest can be uploaded and sent later as
 another round, so the vault never sees a half-uploaded sheet and a teacher never waits for the last

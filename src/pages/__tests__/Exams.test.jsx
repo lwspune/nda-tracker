@@ -951,6 +951,18 @@ describe('Exams page — written tests in the list', () => {
     expect(within(testCards()[1]).getByText('With PYQ Vault')).toBeInTheDocument()
   })
 
+  it('finds a test shared by several batches under each of them', async () => {
+    const user = userEvent.setup()
+    useMode.mockReturnValue('admin')
+    mockStore.writtenTests = [wt({ batch: 'HSC 12, NDA A' }), wt({ id: 'wt_2', name: 'Physics unit test', batch: 'HSC 12' })]
+    mockStore.studentProfiles = { Asha: { name: 'Asha', lwsId: 'L1', batches: ['NDA A'] } }
+    setExams([makeExam({ name: 'Newest mock', students: [{ name: 'Asha', totalMarks: 1 }] })])
+    render(<ExamsPage email="boss@x.in" />)
+    await user.selectOptions(screen.getByLabelText('Batch filter'), 'NDA A')
+    expect(screen.getByText('HSC Geog Prelims')).toBeInTheDocument()
+    expect(screen.queryByText('Physics unit test')).not.toBeInTheDocument()
+  })
+
   it('filters to the tests that need the school, and to those with PYQ Vault', async () => {
     const user = userEvent.setup()
     useMode.mockReturnValue('admin')

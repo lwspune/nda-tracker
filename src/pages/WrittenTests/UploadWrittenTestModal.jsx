@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ModalShell, Spinner } from '../../components/ui'
 import useStore from '../../store/useStore'
-import { buildOfflineRoster } from '../../lib/offlineRoster'
+import { batchRoster, commonSubjects, joinBatches, testBatches } from '../../lib/writtenTests/batches'
 import DriveLinkBox from './DriveLinkBox'
 import { ACCEPT, sheetProgress, progressText } from '../../lib/writtenTests/upload'
 
@@ -42,13 +42,13 @@ export default function UploadWrittenTestModal({ targets, mode, email, test = nu
 
 function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onClose, onStarted }) {
   const startWrittenTest = useStore(s => s.startWrittenTest)
-  // Batch first (chips), then a short subject list for that batch: one list of
-  // every subject x batch pair ran to dozens of rows for an admin.
+  // Batches first (chips, one or more that wrote the same paper), then a short
+  // list of the subjects they share: one list of every subject x batch pair ran
+  // to dozens of rows for an admin.
   const batches = useMemo(() => [...new Set(targets.map(t => t.batchName))], [targets])
-  const subjectsIn = b => targets.filter(t => t.batchName === b).map(t => t.subject)
-  const [batch, setBatch] = useState(() => (batches.length === 1 ? batches[0] : ''))
+  const [picked, setPicked] = useState(() => (batches.length === 1 ? batches : []))
   const [subject, setSubject] = useState(() => {
-    const only = batches.length === 1 ? subjectsIn(batches[0]) : []
+    const only = batches.length === 1 ? commonSubjects(targets, batches) : []
     return only.length === 1 ? only[0] : ''
   })
   const [name, setName] = useState('')
@@ -56,24 +56,24 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
   const [maxMarks, setMaxMarks] = useState('')
   const [paper, setPaper] = useState([])
 
-  const target = targets.find(t => t.batchName === batch && t.subject === subject) ?? null
-  const subjects = batch ? subjectsIn(batch) : []
+  const batch = joinBatches(batches, picked)
+  const subjects = commonSubjects(targets, picked)
 
-  function pickBatch(b) {
-    if (b === batch) return
-    const only = subjectsIn(b)
-    setBatch(b)
-    setSubject(only.length === 1 ? only[0] : '')
+  function toggleBatch(b) {
+    const next = picked.includes(b) ? picked.filter(x => x !== b) : [...picked, b]
+    const shared = commonSubjects(targets, next)
+    setPicked(next)
+    if (!shared.includes(subject)) setSubject(shared.length === 1 ? shared[0] : '')
   }
 
   async function save() {
     setBusy(true)
     setError('')
-    const form = { name, date, subject: target?.subject, batch: target?.batchName, maxMarks }
+    const form = { name, date, subject, batch, maxMarks }
     const r = await startWrittenTest({ form, paperFiles: paper, mode, email })
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
-    onStarted(r.id, { name: name.trim(), date, subject: target.subject, batch: target.batchName, maxMarks: Number(maxMarks), paperCount: paper.length })
+    onStarted(r.id, { name: name.trim(), date, subject, batch, maxMarks: Number(maxMarks), paperCount: paper.length })
   }
 
   // The reason sits in the footer, beside the button, so it is in view however far the form is scrolled.
@@ -93,13 +93,13 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
       <div className="flex flex-col gap-4 text-[13px]">
         <p className="text-ink-2">PYQ Vault grades every sheet against the paper. You then check each question before the marks become results. Sheets are saved as you add them, so you can finish later.</p>
         <div className="flex flex-col gap-1">
-          <span className="font-semibold" id="wt-batch-label">Batch</span>
+          <span className="font-semibold" id="wt-batch-label">Batches <span className="font-normal text-ink-3">(pick one or more that wrote this same paper)</span></span>
           {batches.length ? (
             <div role="group" aria-labelledby="wt-batch-label" className="flex flex-wrap gap-2">
               {batches.map(b => {
-                const on = b === batch
+                const on = picked.includes(b)
                 return (
-                  <button key={b} type="button" aria-pressed={on} onClick={() => pickBatch(b)}
+                  <button key={b} type="button" aria-pressed={on} onClick={() => toggleBatch(b)}
                           className={`px-3 rounded-md text-[12px] font-mono border min-h-[44px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent
                             ${on ? 'bg-accent text-white border-accent' : 'bg-surface text-ink-2 border-border hover:border-accent hover:text-accent'}`}>
                     {b}
@@ -113,11 +113,14 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
         </div>
         <label className="flex flex-col gap-1">
           <span className="font-semibold">Subject</span>
-          <select className="form-input min-h-[44px]" value={subject} disabled={!batch} onChange={e => setSubject(e.target.value)}>
-            <option value="">{batch ? 'Pick the subject' : 'Pick a batch first'}</option>
+          <select className="form-input min-h-[44px]" value={subject} disabled={!subjects.length} onChange={e => setSubject(e.target.value)}>
+            <option value="">{picked.length ? 'Pick the subject' : 'Pick a batch first'}</option>
             {subjects.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
+        {picked.length > 1 && !subjects.length && (
+          <p role="status" className="-mt-2 text-amber-800">These batches have no subject in common. Take one off to pick a subject.</p>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="flex flex-col gap-1 sm:col-span-2">
             <span className="font-semibold">Test name</span>
@@ -143,6 +146,13 @@ function DetailsStep({ targets, mode, email, busy, setBusy, error, setError, onC
 }
 
 const files = n => `${n} ${n === 1 ? 'file' : 'files'}`
+// The batch shows only when the test has several.
+const StudentName = ({ student, showBatch }) => (
+  <span className="min-w-[9rem] font-medium">
+    {student.name}
+    {showBatch && <span className="block font-mono text-[11px] font-normal text-ink-3">{student.batches.join(', ')}</span>}
+  </span>
+)
 const sheetsWord = n => `${n} ${n === 1 ? 'sheet' : 'sheets'}`
 const LOCKED_TEXT = { with_vault: 'With PYQ Vault', graded: 'Graded, to review', published: 'Published' }
 
@@ -177,9 +187,10 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
   // A sheet is filed and recorded under the student's LWS ID, so a student
   // without one cannot be graded here; they are named so the admin can fix it.
   const [roster, noId] = useMemo(() => {
-    const all = info?.batch ? buildOfflineRoster(studentProfiles, [info.batch]) : []
+    const all = batchRoster(studentProfiles, info?.batch)
     return [all.filter(s => s.lwsId), all.filter(s => !s.lwsId)]
   }, [studentProfiles, info])
+  const severalBatches = testBatches(info?.batch).length > 1
   const list = saved ?? []
   const savedOf = id => list.find(s => s.lwsId === id) ?? null
   const progress = sheetProgress({ roster, saved: list, rounds })
@@ -281,7 +292,7 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
                 if (LOCKED_TEXT[state]) {
                   return (
                     <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                      <span className="min-w-[9rem] font-medium">{s.name}</span>
+                      <StudentName student={s} showBatch={severalBatches} />
                       <span className="text-ink-3">{files(row.files.length)}</span>
                       <span className="ml-auto font-semibold text-ink-2">{LOCKED_TEXT[state]}</span>
                     </li>
@@ -289,7 +300,7 @@ function SheetsStep({ testId, info, draft, isDraft, setBusy, error, setError, on
                 }
                 return (
                   <li key={s.lwsId} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                    <span className="min-w-[9rem] font-medium">{s.name}</span>
+                    <StudentName student={s} showBatch={severalBatches} />
                     <input type="file" multiple accept={ACCEPT.sheet} disabled={state === 'absent' || !!working}
                            aria-label={`Answer sheet for ${s.name}`}
                            onChange={e => { pick(s, Array.from(e.target.files ?? [])); e.target.value = '' }} />

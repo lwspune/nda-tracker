@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { WRITTEN_TESTS_BUCKET, ALL_TYPES, MAX_FILE_BYTES, TEST_STATUSES, ROUND_STATUSES, MAX_FILES } from '../upload'
 import { OUTCOMES } from '../report'
 import { MAX_COMMENT_CHARS, MAX_NOTE_CHARS } from '../review'
+import { MAX_BATCH_CHARS } from '../upload'
 import { DRIVE_LINK_PATTERN } from '../driveLink'
 import { CAUSES } from '../../assignments/grade.js'
 
@@ -159,5 +160,15 @@ describe('written test drive link migration', () => {
     expect(sql).toContain('SECURITY DEFINER SET search_path = public, pg_temp')
     expect(sql).toContain('NOT written_test_can_edit(t.created_by)')
     expect(sql).toContain('REVOKE ALL ON FUNCTION public.written_test_set_drive_link(text, text) FROM public, anon')
+  })
+})
+
+// 2026-12-30: one test for several batches, stored comma-joined like an exam's.
+describe('written test batches migration', () => {
+  const f = readdirSync(dir).find(x => x.endsWith('_written_test_batches.sql'))
+  const sql = (f ? readFileSync(join(dir, f), 'utf8') : '').replace(/\s+/g, ' ')
+
+  it('allows as many characters as the form does', () => {
+    expect(sql).toContain(`CHECK (length(btrim(batch)) BETWEEN 1 AND ${MAX_BATCH_CHARS})`)
   })
 })

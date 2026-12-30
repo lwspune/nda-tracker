@@ -28,6 +28,7 @@ import { isFlowEnabled, flowOffMessage } from '../lib/whatsappFlows'
 import WrittenTestRow, { WrittenTestStatusChip } from './WrittenTests/WrittenTestRow'
 import WrittenTestActions from './WrittenTests/WrittenTestActions'
 import { writtenTestStatus } from './WrittenTests/statusLabel'
+import { testBatches } from '../lib/writtenTests/batches'
 import { buildTestList } from '../lib/writtenTests/testList'
 import { sameEmail } from '../lib/writtenTests/assign'
 import { visibleBatchOptions } from '../lib/batchVisibility'
@@ -336,12 +337,12 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
     ? branchFiltered
     : getExamsForBatch(branchFiltered, studentProfiles, batchFilter)
 
-  // A written test follows the same subject, branch and batch filters. It has
-  // one batch, so the batch filter matches on it directly.
+  // A written test follows the same subject, branch and batch filters, and
+  // shows under each of its batches.
   const filteredTests = myTests.filter(t =>
     (subjectFilter === 'all' || t.subject === subjectFilter)
     && (branchFilter === 'all' || t.branch === branchFilter)
-    && (batchFilter === 'all' || t.batch === batchFilter))
+    && (batchFilter === 'all' || testBatches(t.batch).includes(batchFilter)))
 
   const compareItems = (a, b) => {
     if (sortBy === 'date-desc') return String(b.date).localeCompare(String(a.date))

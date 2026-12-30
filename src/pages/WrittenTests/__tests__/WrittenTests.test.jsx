@@ -168,11 +168,62 @@ describe('UploadWrittenTestModal', () => {
     expect(screen.getByRole('button', { name: 'NDA B' }).getAttribute('aria-pressed')).toBe('true')
     // NDA B has one subject, so it is chosen for you.
     expect(subject.value).toBe('Maths')
+    fireEvent.click(screen.getByRole('button', { name: 'NDA B' }))
     fireEvent.click(screen.getByRole('button', { name: 'NDA A' }))
     expect(subject.value).toBe('')
     expect([...subject.querySelectorAll('option')].map(o => o.value).filter(Boolean)).toEqual(['Maths', 'Physics'])
     fireEvent.change(subject, { target: { value: 'Physics' } })
     expect(subject.value).toBe('Physics')
+  })
+
+  // 2026-12-30: batches that wrote the same paper are one test.
+  describe('several batches', () => {
+    const many = [
+      { key: 'Maths|NDA A', subject: 'Maths', batchName: 'NDA A' },
+      { key: 'Physics|NDA A', subject: 'Physics', batchName: 'NDA A' },
+      { key: 'Maths|NDA B', subject: 'Maths', batchName: 'NDA B' },
+      { key: 'English|NDA C', subject: 'English', batchName: 'NDA C' },
+    ]
+    const chip = name => screen.getByRole('button', { name })
+    beforeEach(() => {
+      mockStore.studentProfiles = {
+        Asha: { name: 'Asha', lwsId: 'L1', batches: ['NDA A'] },
+        Meena: { name: 'Meena', lwsId: 'L3', batches: ['NDA B'] },
+      }
+      render(<UploadWrittenTestModal targets={many} mode="admin" email="a@x.in" onClose={() => {}} onSent={() => {}} />)
+    })
+
+    it('takes more than one, keeps a subject they share, and drops one they do not', () => {
+      const subject = screen.getByLabelText('Subject')
+      fireEvent.click(chip('NDA A'))
+      fireEvent.change(subject, { target: { value: 'Maths' } })
+      fireEvent.click(chip('NDA B'))
+      expect(chip('NDA A').getAttribute('aria-pressed')).toBe('true')
+      expect(chip('NDA B').getAttribute('aria-pressed')).toBe('true')
+      expect(subject.value).toBe('Maths')
+      fireEvent.click(chip('NDA B'))
+      expect(chip('NDA B').getAttribute('aria-pressed')).toBe('false')
+      fireEvent.change(subject, { target: { value: 'Physics' } })
+      fireEvent.click(chip('NDA B'))
+      expect(subject.value).toBe('Maths')   // the only one both have
+    })
+
+    it('says so when the batches share no subject', () => {
+      fireEvent.click(chip('NDA A'))
+      fireEvent.click(chip('NDA C'))
+      expect(screen.getByLabelText('Subject').disabled).toBe(true)
+      expect(screen.getByText(/no subject in common/i)).toBeTruthy()
+    })
+
+    it('saves one test for all of them and lists every student with their batch', async () => {
+      fireEvent.click(chip('NDA B'))
+      fireEvent.click(chip('NDA A'))
+      await saveDetails()
+      expect(mockStore.startWrittenTest.mock.calls[0][0].form).toMatchObject({ subject: 'Maths', batch: 'NDA A, NDA B' })
+      const rowOf = name => screen.getByLabelText(`Answer sheet for ${name}`).closest('li')
+      expect(within(rowOf('Asha')).getByText('NDA A')).toBeTruthy()
+      expect(within(rowOf('Meena')).getByText('NDA B')).toBeTruthy()
+    })
   })
 
   it('fills in the batch and subject when there is only one class', () => {
@@ -401,6 +452,17 @@ describe('ReviewWrittenTestModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(mockStore.publishWrittenTest).toHaveBeenCalledWith(expect.objectContaining({ id: 'wt_1' }),
       { mode: 'teacher', email: 't@x.in', missing: [{ lwsId: 'L2', name: 'Ravi' }] })
+  })
+
+  it('splits the absent by batch when several wrote the test, and warns when a whole batch has no sheet', async () => {
+    mockStore.studentProfiles.Meena = { name: 'Meena', lwsId: 'L3', batches: ['NDA B'] }
+    mockStore.writtenTestDetail = { wt_1: detail([grade({ decision: 'accepted' })]) }
+    render(<ReviewWrittenTestModal test={test({ batch: 'NDA A, NDA B' })} mode="teacher" email="t@x.in" onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Publish results' }))
+    expect(screen.getByText('Absent by batch: NDA A 1 of 2, NDA B 1 of 1.')).toBeTruthy()
+    expect(screen.getByText(/No sheet from anyone in NDA B/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, publish' }))
+    await waitFor(() => expect(mockStore.publishWrittenTest.mock.calls[0][1].missing).toEqual([{ lwsId: 'L3', name: 'Meena' }, { lwsId: 'L2', name: 'Ravi' }]))
   })
 
   it('after publishing: shows published sheets read-only, offers Publish again, and no send-back', () => {
