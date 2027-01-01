@@ -35,7 +35,7 @@ export default function WrittenTestActions({ test: t, mode, email, targets = [],
   const graded = (t.rounds ?? []).some(r => r.status === 'graded')
   return (
     <>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      <div className="sm:ml-auto flex flex-wrap items-center gap-2">
         {graded && (
           <button type="button" className={`btn ${t.status === 'approved' && hasExam ? '' : 'btn-primary'} min-h-[40px] px-3`}
                   onClick={() => setReviewing(true)} aria-label={`Review marks for ${t.name}`}>Review marks</button>
@@ -43,7 +43,7 @@ export default function WrittenTestActions({ test: t, mode, email, targets = [],
         {t.status === 'approved' && !hasExam && <button type="button" className="btn min-h-[40px] px-3" onClick={rerecord}>Record results</button>}
         {t.status === 'uploading' && <button type="button" className="btn btn-primary min-h-[40px] px-3" onClick={() => setUploading(true)} aria-label={`Continue uploading ${t.name}`}>Continue upload</button>}
         {t.status !== 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={() => setUploading(true)} aria-label={`Add sheets to ${t.name}`}>Add sheets</button>}
-        {t.status === 'uploading' && <button type="button" className="btn min-h-[40px] px-3" onClick={remove} aria-label={`Delete ${t.name}`}>Delete</button>}
+        {t.status === 'uploading' && <button type="button" className="btn btn-secondary min-h-[40px] px-3" onClick={remove} aria-label={`Delete ${t.name}`}>Delete</button>}
         {mode !== 'teacher' && t.status !== 'approved' && !assigning && (
           <button type="button" className="min-h-[40px] px-1 text-[12.5px] font-semibold text-accent hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   onClick={() => { setAssigning(true); setNotice('') }} aria-label={`Change the teacher for ${t.name}`}>

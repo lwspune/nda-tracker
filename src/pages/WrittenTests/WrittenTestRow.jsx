@@ -35,9 +35,9 @@ export default function WrittenTestRow({ test: t, mode, email, targets, authorNa
           </h3>
           <div className="flex items-center flex-wrap gap-x-3 mt-1 text-[11px] font-mono text-ink-3">
             <span>{t.date}</span>
-            {t.subject && <><span>·</span><span>{t.subject}</span></>}
-            {t.batch && <><span>·</span><span className="text-accent">{t.batch}</span></>}
-            {t.createdBy && <><span>·</span><span title={t.createdBy}>by {authorName(t.createdBy)}</span></>}
+            {t.subject && <><span aria-hidden="true" className="hidden sm:inline">·</span><span>{t.subject}</span></>}
+            {t.batch && <><span aria-hidden="true" className="hidden sm:inline">·</span><span className="text-accent">{t.batch}</span></>}
+            {t.createdBy && <><span aria-hidden="true" className="hidden sm:inline">·</span><span title={t.createdBy}>by {authorName(t.createdBy)}</span></>}
           </div>
           <div className="mt-1.5"><WrittenTestStatusChip status={st} /></div>
         </div>
