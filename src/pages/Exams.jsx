@@ -378,7 +378,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
         title="Exams"
         sub={countLabel}
         actions={hasAnything && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <select
               aria-label="Sort exams"
               value={sortBy}
@@ -421,7 +421,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                 aria-label="Batch filter"
                 value={batchFilter}
                 onChange={e => { setBatchFilter(e.target.value); setPage(0) }}
-                className="form-input w-auto text-[13px] pr-8 cursor-pointer"
+                className="form-input w-auto max-w-full text-[13px] pr-8 cursor-pointer"
                 style={{ minWidth: '140px' }}
               >
                 <option value="all">All Batches</option>
@@ -516,29 +516,29 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                         {examOriginLabel(exam)}
                       </span>
                     </h3>
-                    <div className="flex items-center flex-wrap gap-3 mt-1 text-[11px] font-mono text-ink-3">
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[11px] font-mono text-ink-3">
                       <span>{exam.date}</span>
                       {/* Review-after, not approve-before: teachers create their
                           own Written Quizzes, so the office needs to see whose. */}
                       {exam.createdBy && (
                         <>
-                          <span>·</span>
+                          <span aria-hidden="true" className="hidden sm:inline">·</span>
                           <span title={exam.createdBy}>by {examAuthorName(exam.createdBy)}</span>
                         </>
                       )}
-                      <span>·</span>
+                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       <span>{exam.students.length} students</span>
-                      <span>·</span>
+                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       {exam.questions.length > 0 ? (
                         <>
                           <span>{exam.questions.length} questions</span>
-                          <span>·</span>
+                          <span aria-hidden="true" className="hidden sm:inline">·</span>
                           <span>+{exam.marking.correct}/{exam.marking.wrong}</span>
                         </>
                       ) : (
                         <span>max {maxMarks} · total marks only</span>
                       )}
-                      {exam.batch && <><span>·</span><span className="text-accent">{exam.batch}</span></>}
+                      {exam.batch && <><span aria-hidden="true" className="hidden sm:inline">·</span><span className="text-accent">{exam.batch}</span></>}
                     </div>
                     {/* A written test PYQ Vault checked: where it stands now. */}
                     {item.test && (
@@ -641,7 +641,7 @@ export default function ExamsPage({ canUploadResults = false, email = null }) {
                         correct controls only; sends, scan, bank and delete are
                         each gated isAdmin below. */}
                     {canUpload && (
-                      <div className="flex items-center gap-1 flex-shrink-0 flex-wrap">
+                      <div className="flex items-center gap-2 xl:gap-1 min-w-0 xl:flex-shrink-0 flex-wrap">
                         {isAdmin && exam.students.length > 0 && (() => {
                           const history = whatsappSendHistory[exam.id]
                           return (

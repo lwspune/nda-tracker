@@ -58,8 +58,8 @@ function QuestionRow({ rank, item, type, examId }) {
 
   return (
     <div className="border border-border rounded-xl overflow-hidden">
-      <div className="flex items-center gap-3 px-3 py-2.5 flex-wrap">
-        <span className="text-[11px] font-mono text-ink-3 w-5 flex-shrink-0">{rank}</span>
+      <div className="flex items-start sm:items-center gap-x-3 gap-y-2 px-3 py-2.5 flex-wrap">
+        <span className="text-[11px] font-mono text-ink-3 w-5 flex-shrink-0 pt-0.5 sm:pt-0">{rank}</span>
 
         <div className="flex-1 min-w-0">
           <div className="text-[12px] font-semibold text-ink">
@@ -71,11 +71,13 @@ function QuestionRow({ rank, item, type, examId }) {
           <div className="text-[10px] text-ink-3">{item.q.chapter}</div>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${badgeColor}`}>
+        {/* On a phone the count, bar and button take their own line, so the
+            topic keeps the full width instead of a one-word column. */}
+        <div className="flex items-center gap-2 w-full pl-8 sm:w-auto sm:pl-0 sm:flex-shrink-0">
+          <span className={`flex-shrink-0 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${badgeColor}`}>
             {count} {countLabel}
           </span>
-          <div className="w-14 bg-surface-2 rounded-full h-1.5 overflow-hidden">
+          <div className="flex-1 sm:flex-none sm:w-14 bg-surface-3 rounded-full h-1.5 overflow-hidden">
             <div
               className={`h-full rounded-full ${barColor}`}
               style={{ width: `${Math.round(rate * 100)}%` }}
